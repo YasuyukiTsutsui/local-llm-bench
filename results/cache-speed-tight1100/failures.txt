@@ -1,0 +1,4 @@
+Strata(今の設定) 1周目: TimeoutError: 90秒たっても答えが終わらない
+Strata chunk512+swa-q8 1周目: TimeoutError: 90秒たっても答えが終わらない
+Strata chunk512+swa-q8+40K 1周目: TimeoutError: 90秒たっても答えが終わらない
+Strata cpu-ffn2 1周目: TimeoutError: 90秒たっても答えが終わらない

@@ -1,0 +1,41 @@
+{
+ "config": "Strata 下書きなし+chunk1024",
+ "extra": {
+  "--draft": null,
+  "--prefill-chunk": "1024"
+ },
+ "ctx": 49152,
+ "load_s": 12.558600100019248,
+ "vram_before": 1071,
+ "vram_peak": 14651,
+ "rows": [
+  {
+   "ttft_s": 9.020370699989144,
+   "total_s": 13.81814819999272,
+   "tokens": 204,
+   "tps": 42.31125766041645,
+   "prompt": 38287,
+   "reused": 138,
+   "read": 38149,
+   "finish": "stop",
+   "answer": "100-40700\n\n本資料は、Claude Terminal上でローカルLLM（chips-iq3m）を直接利用できる「ローカルLLMモード」の仕様書である。Dockerによるサンドボックス内でClaude Codeを安全に実行し、音声入力・ブラウザ操作・GPU管理を自動化する。設定はconfig.toml等で一元管理され、ローカル専用プロファイルによりクラウド認証情報と分離される。",
+   "step": "初回",
+   "seed": 100,
+   "ok": true
+  },
+  {
+   "ttft_s": 0.286539199994877,
+   "total_s": 4.883510699990438,
+   "tokens": 196,
+   "tps": 42.419231879116126,
+   "prompt": 38524,
+   "reused": 38385,
+   "read": 139,
+   "finish": "stop",
+   "answer": "100-40700\n\n- Claude Terminal上でローカルLLM `chips-iq3m` を直接使う仕組みで、Claude Code CLIを基盤とする。\n- タブはDockerコンテナに閉じ込められ、確認なしで安全に実行できる。\n- 音声入力はWhisperによる文字起こしとLLMによる整形を経て送られる。\n- 専用ブラウザ（Chromium）をサンドボックス内で操作でき、人がいつでも介入できる。\n- 設定・履歴は `F:/llm/claude-local` に分離し、クラウド認証情報はローカルタブに渡さない。",
+   "step": "続き",
+   "seed": 100,
+   "ok": true
+  }
+ ]
+}

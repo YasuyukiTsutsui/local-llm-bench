@@ -1,0 +1,65 @@
+{
+  "time": "2026-12-22T07:00:13",
+  "model": "unsloth-iq3m",
+  "llama": "b13584",
+  "settings": {
+    "ctx": 8192,
+    "gpu_layers": "auto",
+    "mmproj_gpu": false,
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 64,
+    "min_p": 0.0,
+    "reasoning_effort": "low",
+    "extra_args": [],
+    "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+    "file": "Muse-Glimmer-1.5-30B-UD-IQ3_M.gguf",
+    "mmproj": "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+  },
+  "load_s": 14.831615899999633,
+  "vram_mib": {
+    "before": 1623,
+    "loaded": 14146,
+    "peak": 14285
+  },
+  "results": {
+    "text": {
+      "answer": "日本で一番高い山は富士山で、標高は3,776メートルです。",
+      "reasoning": "Japanese: highest mountain in Japan name and altitude, in one sentence.\n\nWe need answer in Japanese presumably one sentence. 富士山, 3,776 m.\n\nProbably: 日本で一番高い山は、富士山で、標高は3,776メートルです。\n\nThat's one sentence.\n\nCheck: Is that correct? Yes Fujisan 3776m.\n\nProvide exactly one sentence.",
+      "first_token_s": 0.2500071999993452,
+      "first_answer_s": 1.8869956999997157,
+      "finish_reason": "stop",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 171,
+        "prompt_ms": 161.964,
+        "prompt_per_token_ms": 0.9471578947368421,
+        "prompt_per_second": 1055.7901755945766,
+        "predicted_n": 107,
+        "predicted_ms": 2083.683,
+        "predicted_per_token_ms": 19.65738679245283,
+        "predicted_per_second": 50.87146173386259
+      },
+      "total_s": 2.273116999999729
+    },
+    "image": {
+      "answer": "画像に書かれている文字は以下の通りです。\n\n**本日の営業時間**\n\n**10:30 〜 18:45**\n\n**定休日: 水曜日　TEL 555-0137**\n\n---\n\n描かれている図形は、左から順に以下の通りです。\n\n1. **赤い円**\n2. **青い四角形**\n3. **緑の三角形**",
+      "reasoning": "Image Japanese.\n\nText: 本日の営業時間\n10:30 〜 18:45\n定休日: 水曜日 TEL 555-0137\n\nShapes: red circle, blue square, green triangle.\n\nNeed output all characters written, and color and shape.\n\nProbably list.\n\nJapanese? User Japanese. Respond Japanese.\n\nTranscribe exactly.\n\nEnsure: 本日の営業時間\n10:30 〜 18:45\n定休日: 水曜日 TEL 555-0137\n\nShapes left to right: 赤い円 (red circle), 青い四角形 (blue square), 緑の三角形 (green triangle)\n\nProvide.",
+      "first_token_s": 17.913021400000616,
+      "first_answer_s": 20.43914720000066,
+      "finish_reason": "stop",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 985,
+        "prompt_ms": 17825.337,
+        "prompt_per_token_ms": 18.09678883248731,
+        "prompt_per_second": 55.25842232323574,
+        "predicted_n": 221,
+        "predicted_ms": 4124.346,
+        "predicted_per_token_ms": 18.74702727272727,
+        "predicted_per_second": 53.34179043174361
+      },
+      "total_s": 21.972189699999944
+    }
+  }
+}

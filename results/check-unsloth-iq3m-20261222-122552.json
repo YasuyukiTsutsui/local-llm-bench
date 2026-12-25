@@ -1,0 +1,65 @@
+{
+  "time": "2026-12-22T12:25:52",
+  "model": "unsloth-iq3m",
+  "llama": "b13584",
+  "settings": {
+    "ctx": 8192,
+    "gpu_layers": "auto",
+    "mmproj_gpu": true,
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 64,
+    "min_p": 0.0,
+    "reasoning_effort": "low",
+    "extra_args": [],
+    "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+    "file": "Muse-Glimmer-1.5-30B-UD-IQ3_M.gguf",
+    "mmproj": "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+  },
+  "load_s": 14.92917640000087,
+  "vram_mib": {
+    "before": 1296,
+    "loaded": 15395,
+    "peak": 15559
+  },
+  "results": {
+    "text": {
+      "answer": "日本で一番高い山は富士山で、標高は3,776メートルです。",
+      "reasoning": "日本で一番高い山の名前と標高を、1文で答えてください。\n\nJapanese highest mountain name and altitude, in one sentence.\n\nAnswer: 富士山... 3776m? Actually 3776m. Or 3779.6? Official 3776 m.\n\nOne sentence.\n\nProbably: 日本で一番高い山は富士山で、標高は3776メートルです。\n\nThat's one sentence.\n\nEnsure one sentence.",
+      "first_token_s": 0.32604580000042915,
+      "first_answer_s": 2.684066800000437,
+      "finish_reason": "stop",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 171,
+        "prompt_ms": 244.82,
+        "prompt_per_token_ms": 1.4316959064327486,
+        "prompt_per_second": 698.4723470304714,
+        "predicted_n": 120,
+        "predicted_ms": 2896.295,
+        "predicted_per_token_ms": 24.33861344537815,
+        "predicted_per_second": 41.086974911050156
+      },
+      "total_s": 3.1455897000014374
+    },
+    "image": {
+      "answer": "画像に書かれている文字は以下の通りです。\n\n**本日の営業時間**\n\n**10:30 ～ 18:45**\n\n**定休日：水曜日 TEL 555-0137**\n\n---\n\n描かれている図形は、左から順に以下の通りです。\n\n1. **赤色の円（丸）**\n2. **青色の四角形（正方形）**\n3. **緑色の三角形**",
+      "reasoning": "Image Japanese. Text:\n本日の営業時間\n10:30 ~ 18:45\n定休日：水曜日 TEL 555-0137\n\nShapes: red circle, blue square, green triangle.\n\nNeed transcribe all text, also color and shape.\n\nProbably list.\n\nEnsure Japanese accurate: 本日の営業時間\n10:30 ～ 18:45\n定休日：水曜日 TEL 555-0137\n\nNote colon? Image: 定休日：水曜日 TEL 555-0137\n\nShapes left to right: 赤い円、青い四角形、正方形？ It's square. 緑の三角形.\n\nAnswer in Japanese presumably.\n\nProvide.",
+      "first_token_s": 1.323511700000381,
+      "first_answer_s": 4.876742699998431,
+      "finish_reason": "stop",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 985,
+        "prompt_ms": 1204.074,
+        "prompt_per_token_ms": 1.222410152284264,
+        "prompt_per_second": 818.0560331009556,
+        "predicted_n": 237,
+        "predicted_ms": 5869.232,
+        "predicted_per_token_ms": 24.86962711864407,
+        "predicted_per_second": 40.20969012640836
+      },
+      "total_s": 7.113388199999463
+    }
+  }
+}

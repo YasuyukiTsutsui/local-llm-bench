@@ -1,0 +1,30 @@
+[
+  {
+    "model": "unsloth-iq3m",
+    "mmproj_gpu": false,
+    "first_token_s": 18.0,
+    "tps": 53.8,
+    "vram_peak": 14062
+  },
+  {
+    "model": "unsloth-iq3m",
+    "mmproj_gpu": true,
+    "first_token_s": 1.1,
+    "tps": 39.9,
+    "vram_peak": 15663
+  },
+  {
+    "model": "chips-iq3m",
+    "mmproj_gpu": false,
+    "first_token_s": 17.39,
+    "tps": 53.9,
+    "vram_peak": 13995
+  },
+  {
+    "model": "chips-iq3m",
+    "mmproj_gpu": true,
+    "first_token_s": 1.09,
+    "tps": 39.7,
+    "vram_peak": 15617
+  }
+]

@@ -1,0 +1,35 @@
+.env
+*.log
+.venv/
+__pycache__/
+*.pyc
+# モデル本体は大きいので git に入れない
+*.gguf
+
+# --- 公開しないもの(手元には残す) ---
+# このPCのパスが入る。公開用の見本は config.example.toml
+config.toml
+.claude/
+.claude-terminal
+# 他社の見出しと株価。再配布になるので載せない。集め直しは stock/collect.py
+stock/data/
+# 通販サイトから集めた一覧と、その表。検証とは別の用事
+results/3Dプリンター.json
+results/Kinect.json
+results/Mac mini.json
+results/Raspberry Pi.json
+results/カメラ.json
+results/ファッション.json
+results/ホロライブ.json
+results/写真.json
+results/日本ハム.json
+results/*.xlsx
+results/collect_browser.py
+results/make_excel.py
+results/make_genre_excel.py
+# 実在の人や出来事について、モデルが書いた誤りを含む記事
+results/x-trends-*/*
+!results/x-trends-*/comparison.md
+# このPCのパスや実行したコマンドの記録。数字は docs/claude-local-plan.md
+results/hybrid/
+results/away/

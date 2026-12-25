@@ -1,0 +1,440 @@
+"""ローカル LLM モードの本体。モデルの起動、音声の文字起こし、文章の整形をまとめて受け持つ。
+
+Claude Terminal が子プロセスとして起動し、標準入出力で1行1件の JSON をやり取りする。
+通信の窓口を開かないので、よそのサイトからは呼べない。アプリが閉じると標準入力も閉じ、モデルごと終了する。
+
+  受け取る: {"id": 1, "cmd": "session"}
+  返す:     {"id": 1, "ok": true, ...}   途中の知らせは {"event": "state", "llm": "ready", ...}
+
+命令は session / wake / status / transcribe / stop の5つ。設定は config.toml の [local_mode]。
+"""
+import base64
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import sandbox  # noqa: E402
+from config import Config  # noqa: E402
+from serve import command  # noqa: E402
+
+LOG = ROOT / "results" / "local-mode-server.log"
+
+
+def settings():
+    """毎回読み直す。config.toml を書き換えたら、次の操作から効く。"""
+    cfg = Config()
+    conf = cfg.raw["local_mode"]
+    # [local_mode.strata] のような表は、そのエンジンを選んだときだけ上書きとして効く
+    return cfg, {**conf, **conf.get(conf.get("engine", "llama"), {})}
+
+
+# Claude Code は「文脈 - 最大出力 - この予備」を超えると会話を要約する(2.1.357 で実測)。予備は設定では減らせない
+COMPACT_RESERVE = 13000
+
+
+def claude_window(conf):
+    """Claude Code に伝える文脈の大きさ。compact_at で要約が始まるように、予備の分を足して伝える。
+    本当の上限を超えそうな出力はサーバー側が短くし、入力が超えたら Claude Code が要約してやり直す。"""
+    if not conf.get("compact_at"):
+        return conf["ctx"]
+    return min(conf["compact_at"], conf["ctx"] - 4000) + conf["max_output"] + COMPACT_RESERVE
+
+
+# ---- 用語と整形 ----
+
+def words(text=None):
+    """words.txt を [(正しい書き方, [聞き間違い...])] にする。"""
+    if text is None:
+        text = (HERE / "words.txt").read_text(encoding="utf-8")
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            right, _, wrong = line.partition("=")
+            out.append((right.strip(), [w.strip() for w in wrong.split(",") if w.strip()]))
+    return out
+
+
+def accept(raw, new):
+    """整形の結果を使ってよいか。長さが大きく変わったら、答えたり省いたりした疑いがあるので使わない。"""
+    new = re.sub(r"</?(音声|用語)>", "", new or "").strip()
+    a, b = (len(re.sub(r"[\s、。,.!?！？]", "", s)) for s in (raw, new))
+    # 口ぐせを除くと短くなるのは普通。話していない数字が出たら使わない。数字が減ってよいのは言い直しのときだけ
+    was, now = ([d.lstrip("0") or "0" for d in re.findall(r"\d+", unicodedata.normalize("NFKC", s))] for s in (raw, new))
+    fixed = re.search(r"やっぱ|じゃな|ではな|違[うえいっ]|間違|訂正|いや", raw)
+    if not b or b > a * 1.3 + 12 or b < a * 0.45 - 4 or set(now) - set(was) or (set(was) - set(now) and not fixed):
+        return None
+    return new
+
+
+# ---- モデル ----
+
+def strata_command(cfg, m, conf):
+    """Strata の起動のしかた。strata launch は非検閲版を断るので、同梱のサーバーに設定を直接渡す。"""
+    root, work = Path(conf["root"]), Path(conf["work_dir"])
+    missing = [str(p) for p in (root / "python/python.exe", Path(conf["exe"]), Path(conf["draft"]), Path(conf["tokenizer"])) if not p.exists()]
+    if missing:
+        raise RuntimeError("Strata のファイルがありません: " + ", ".join(missing))
+    run = {"exe": conf["exe"], "cwd": str(root), "arch": "muse-glimmer", "family": "glimmer", "model_name": m.name, "tokenizer": conf["tokenizer"],
+           "args": ["--model", str(m.path), "--ctx", str(conf["ctx"]), "--parallel", "1", "--kv", conf.get("kv", "auto"), "--draft", conf["draft"], "--suffix", "1"],
+           "glimmer_draft": conf["draft"], "drafting": "off", "mtp": False, "gpu": 0, "lib_dirs": [], "log": str(work / "engine.log"),
+           "sampling": {k: m.settings[k] for k in ("temperature", "top_p", "top_k")}, "reasoning_effort": conf["reasoning_effort"]}
+    work.mkdir(parents=True, exist_ok=True)
+    path = work / "local-mode.json"
+    path.write_text(json.dumps(run, ensure_ascii=False, indent=1), encoding="utf-8")
+    cmd = [str(root / "python/python.exe"), "-m", "serve.server", "--engine", "strata", "--config", str(path),
+           "--host", cfg.server["host"], "--port", str(cfg.server["port"]), "--parallel", "1", "--any-model",
+           "--offline", "--idle-unload", str(conf["idle_minutes"] * 60)]
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONNOUSERSITE": "1", "STRATA_DATA_DIR": str(work)}
+    return cmd, {"cwd": root, "env": env}
+
+
+class Llm:
+    """llama-server を1つだけ持つ。使わない時間が続くと、llama-server が自分で VRAM を空ける。"""
+
+    def __init__(self, tell):
+        self.tell, self.proc, self.state, self.error = tell, None, "off", None
+        self.lock = threading.Lock()
+
+    def set(self, state, error=None):
+        self.state, self.error = state, error
+        self.tell(event="state", llm=state, error=error)
+
+    def live(self, cfg):
+        """動いているモデルの名前。なければ None。"""
+        try:
+            with urllib.request.urlopen(cfg.base_url + "/v1/models", timeout=2) as r:
+                m = json.load(r)["data"][0]
+            if not self.proc or m.get("status", {}).get("value", "loaded") == "loaded":   # Strata は読み込み中でも一覧を返す
+                return m["id"]
+            return ""
+        except urllib.error.HTTPError:
+            return ""          # 読み込み中
+        except (OSError, KeyError, IndexError, ValueError):
+            return None
+
+    def start(self):
+        """起動を始めて、すぐ戻る。準備ができたら ready を知らせる。"""
+        cfg, conf = settings()
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                return
+            m = cfg.model(conf["model"])
+            missing = [str(p) for *_, p in m.files if not p.exists()]
+            if missing:
+                raise RuntimeError("モデルのファイルがありません: " + ", ".join(missing))
+            live = self.live(cfg)
+            if live == m.name:     # 前回の残りや、別の窓で起動したもの
+                return self.set("ready")
+            if live is not None:
+                raise RuntimeError(f"別のモデル({live or '読み込み中'})が動いています。終了してから、もう一度開いてください")
+            m.settings.update({k: conf[k] for k in ("ctx", "reasoning_effort", "mmproj_gpu") if k in conf})
+            if conf.get("engine") == "strata":
+                cmd, extra = strata_command(cfg, m, conf)
+            else:
+                cmd, extra = command(cfg, m) + ["--sleep-idle-seconds", str(conf["idle_minutes"] * 60),
+                                                *map(str, conf.get("server_args", []))], {}
+            LOG.parent.mkdir(exist_ok=True)
+            with LOG.open("wb") as f:
+                self.proc = subprocess.Popen(cmd, **extra, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.set("loading")
+            threading.Thread(target=self.wait, args=(cfg, self.proc), daemon=True).start()
+
+    def wait(self, cfg, proc):
+        while proc.poll() is None:
+            if self.live(cfg):
+                self.set("ready")
+                break
+            time.sleep(0.5)
+        code = proc.wait()
+        if self.proc is proc:
+            self.proc = None
+            self.set("off", None if self.state == "off" else f"モデルが止まりました(code {code})。記録: {LOG}")
+
+    def stop(self):
+        with self.lock:
+            proc, self.state = self.proc, "off"
+            if proc and proc.poll() is None:
+                # Strata は本体が子プロセスなので、まとめて止める
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+                proc.wait()
+
+    def polish(self, raw, conf):
+        cfg, _ = settings()
+        terms = "\n".join(r + (f"(聞き間違い: {'、'.join(w)})" if w else "") for r, w in words())
+        body = {"model": conf["model"], "temperature": 0.2, "max_tokens": conf.get("polish_think", 200) + len(raw) * 2,
+                "chat_template_kwargs": {"enable_thinking": False}, **conf.get("polish_args", {}),
+                "messages": [{"role": "system", "content": (HERE / "polish.md").read_text(encoding="utf-8")},
+                             {"role": "user", "content": f"<用語>\n{terms}\n</用語>\n<音声>\n{raw}\n</音声>"}]}
+        req = urllib.request.Request(cfg.base_url + "/v1/chat/completions", json.dumps(body).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=conf["polish_timeout"]) as r:
+            choice = json.load(r)["choices"][0]
+        return None if choice.get("finish_reason") == "length" else accept(raw, choice["message"]["content"])
+
+
+# ---- 音声 ----
+
+class Ear:
+    """Whisper。GPU なら約0.3秒、CPU なら約4秒。GPU で動かないときは、自動で CPU に切り替える。"""
+
+    def __init__(self):
+        self.model, self.key, self.where, self.lock, self.used = None, None, None, threading.Lock(), time.time()
+
+    def load(self, conf):
+        key = (conf["whisper"], conf["whisper_device"], conf["whisper_threads"])
+        with self.lock:
+            self.used = time.time()
+            if self.key == key and self.model:
+                return
+            self.model = None
+            os.environ["HF_HUB_OFFLINE"] = "1"      # 音声認識の部品に外部通信をさせない
+            if conf["whisper_device"] == "cuda":
+                try:
+                    self.open(conf, "cuda", "int8_float16")
+                except Exception as e:
+                    print("GPU で音声認識を始められないので CPU を使います:", e, file=sys.stderr, flush=True)
+            if not self.model:
+                self.open(conf, "cpu", "int8")
+            self.key = key
+
+    def open(self, conf, device, kind):
+        if device == "cuda":
+            import nvidia
+            dll = Path(list(nvidia.__path__)[0]) / "cublas" / "bin"
+            os.add_dll_directory(str(dll))
+            if str(dll) not in os.environ["PATH"]:
+                os.environ["PATH"] = f"{dll};{os.environ['PATH']}"
+        import numpy
+        from faster_whisper import WhisperModel
+        model = WhisperModel(conf["whisper"], device=device, compute_type=kind, cpu_threads=conf["whisper_threads"])
+        # 空の音で1回動かす。GPU の不具合はここで分かり、最初の一言も待たされない
+        list(model.transcribe(numpy.zeros(16000, dtype="float32"), language=conf["language"])[0])
+        self.model, self.where = model, device
+
+    def rest(self, idle_sec):
+        """しばらく使っていなければメモリを空ける。次に話すと自動で読み込み直す。"""
+        with self.lock:
+            if self.model and time.time() - self.used > idle_sec:
+                self.model = None
+
+    def hear(self, audio, conf):
+        self.load(conf)
+        with self.lock:
+            segs, _ = self.model.transcribe(io.BytesIO(audio), language=conf["language"], beam_size=conf["whisper_beam"],
+                                            vad_filter=True, condition_on_previous_text=False,
+                                            hotwords="、".join(r for r, _ in words()) or None)
+            text = "".join(s.text for s in segs).strip()
+            self.used = time.time()
+        return text
+
+
+# ---- 命令の受け付け ----
+
+class Hub:
+    def __init__(self, out):
+        self.out, self.out_lock = out, threading.Lock()
+        self.llm, self.ear, self.waking = Llm(self.tell), Ear(), threading.Lock()
+
+    def tell(self, **msg):
+        with self.out_lock:
+            self.out.write(json.dumps(msg, ensure_ascii=False) + "\n")
+            self.out.flush()
+
+    def session(self, msg):
+        """Claude Code をローカルのモデルにつなぐための環境変数を返す。モデルの準備は待たない。
+        lazy(アプリの起動時に復元したタブ)なら、使い始めるまでモデルを読み込まない。"""
+        cfg, conf = settings()
+        home = Path(conf["home_dir"])
+        prepare_home(home, conf)
+        carry_trust(home, msg.get("cwd"))
+        if not msg.get("lazy"):
+            threading.Thread(target=self.wake_quietly, daemon=True).start()   # タブはすぐ開き、準備は裏で進める
+        name = conf["model"]
+        env = {"ANTHROPIC_BASE_URL": cfg.base_url, "ANTHROPIC_AUTH_TOKEN": "local", "ANTHROPIC_MODEL": name,
+               **{f"ANTHROPIC_DEFAULT_{k}_MODEL": name for k in ("OPUS", "SONNET", "HAIKU", "FABLE")},
+               "CLAUDE_CODE_SUBAGENT_MODEL": name, "CLAUDE_CONFIG_DIR": str(home),
+               "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(claude_window(conf)),
+               "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(conf["max_output"]), "CLAUDE_CODE_EFFORT_LEVEL": conf["reasoning_effort"],
+               "CLAUDE_CODE_PLUGIN_DIRS": str(Path(__file__).resolve().parent / "cat"),   # 最初の画面の猫
+               **conf.get("env", {})}
+        out = {"env": env, "model": name, "label": conf["label"], "llm": self.llm.state}
+        box = conf.get("sandbox", {})
+        if box.get("enabled") and msg.get("sandbox"):   # sandbox を知らない版のアプリには、これまでどおり確認つきで動かす
+            guide = "\n".join((HERE / f).read_text(encoding="utf-8") for f in ("guide.md", "guide_sandbox.md"))
+            out["command"] = sandbox.command(msg.get("cwd"), {**conf, **box}, cfg.server["port"], env, guide, msg.get("resume"), bool(msg.get("lazy")))
+        return out
+
+    def wake(self, _):
+        if self.llm.state == "off":
+            self.tell(event="state", llm="loading", error=None)
+            with self.waking:
+                self.warm_ear()  # 先に載せる。llama-server は残った VRAM に合わせて配置を決める
+                try:
+                    self.llm.start()
+                except (Exception, SystemExit):
+                    self.llm.set("off")
+                    raise
+        return {"llm": self.llm.state}
+
+    def wake_quietly(self):
+        try:
+            self.wake(None)
+        except (Exception, SystemExit) as e:
+            self.llm.set("off", str(e))
+
+    def warm_ear(self):
+        try:
+            self.ear.load(settings()[1])
+        except Exception as e:  # 声を使わない人の邪魔はしない。使うときに同じ理由を返す
+            print("whisper:", e, file=sys.stderr, flush=True)
+
+    def status(self, _):
+        conf = settings()[1]
+        return {"llm": self.llm.state, "error": self.llm.error, "model": conf["model"], "label": conf["label"]}
+
+    def transcribe(self, msg):
+        conf = settings()[1]
+        t0 = time.perf_counter()
+        raw = self.ear.hear(base64.b64decode(msg["audio"]), conf)
+        t1 = time.perf_counter()
+        text, note = raw, None
+        if raw and conf["polish"]:
+            if self.llm.state == "ready":
+                self.tell(event="voice", step="polish", raw=raw)
+                try:
+                    text = self.llm.polish(raw, conf)
+                    if text is None:
+                        text, note = raw, "整形で内容が変わりそうだったので、聞き取ったまま入れました"
+                except (OSError, ValueError, KeyError) as e:
+                    note = f"整形できなかったので、聞き取ったまま入れました({type(e).__name__})"
+            else:
+                note = "モデルが動いていないので、聞き取ったまま入れました"
+        return {"raw": raw, "text": text, "note": note, "auto_send": bool(conf["auto_send"]),
+                "device": self.ear.where, "hear_sec": round(t1 - t0, 2), "polish_sec": round(time.perf_counter() - t1, 2)}
+
+    def browser(self, msg):
+        return {"url": sandbox.browser(msg.get("box"))}
+
+    def browser_type(self, msg):
+        sandbox.type_text(msg.get("box"), msg.get("text"))
+        return {}
+
+    def stop(self, _):
+        self.close_boxes()
+        self.llm.stop()
+        self.ear.rest(-1)
+        self.tell(event="state", llm="off", error=None)
+        return {}
+
+    def close_boxes(self):
+        if settings()[1].get("sandbox", {}).get("enabled"):
+            try:
+                sandbox.stop_all()
+            except RuntimeError as e:
+                print("sandbox:", e, file=sys.stderr, flush=True)
+
+    def handle(self, msg):
+        fn = {"session": self.session, "wake": self.wake, "status": self.status, "transcribe": self.transcribe, "browser": self.browser, "browser_type": self.browser_type, "stop": self.stop}.get(msg.get("cmd"))
+        try:
+            if not fn:
+                raise ValueError(f"知らない命令です: {msg.get('cmd')}")
+            self.tell(id=msg.get("id"), ok=True, **fn(msg))
+        except (Exception, SystemExit) as e:   # config.py は設定の誤りを SystemExit で知らせる
+            self.tell(id=msg.get("id"), ok=False, error=str(e) or type(e).__name__)
+
+    def rest(self):
+        while True:
+            time.sleep(60)
+            self.ear.rest(settings()[1]["idle_minutes"] * 60)
+
+    def serve(self, lines):
+        threading.Thread(target=self.rest, daemon=True).start()
+        try:
+            for line in lines:
+                if line.strip():
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    threading.Thread(target=self.handle, args=(msg,), daemon=True).start()
+        finally:
+            self.llm.stop()
+            self.close_boxes()
+
+
+def prepare_home(home, conf):
+    """ローカル専用の設定フォルダ。普段の Claude Code の履歴、記憶、許可、ログインとは混ぜない。"""
+    home.mkdir(parents=True, exist_ok=True)
+    state = home / ".claude.json"
+    if not state.exists():
+        state.write_text(json.dumps({"hasCompletedOnboarding": True, "theme": "dark"}), encoding="utf-8")
+    path = home / "settings.json"
+    cur = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    new = {**cur, "language": "japanese", "skipWebFetchPreflight": True}
+    # こちらはサンドボックスを使わないとき用。auto と bypass は使わせない。危険かどうかの判定まで、このモデル自身がすることになるため
+    new["disableAutoMode"] = "disable"
+    rules = new["permissions"] = {**cur.get("permissions", {}), "disableBypassPermissionsMode": "disable"}
+    if rules.get("defaultMode") not in ("default", "plan", "acceptEdits"):
+        rules["defaultMode"] = conf.get("permission_mode", "acceptEdits")
+    # 使わない道具(hide_tools)は、説明文だけで文脈の3分の1を埋めるので外す。
+    # 検索は Anthropic 側の機能なので、ローカルでは動かない。削除は、編集を自動で許す設定でも必ず確認する
+    for kind, wanted in (("deny", ["WebSearch", *conf.get("hide_tools", [])]),
+                         ("ask", [f"{t}({c} *)" for t, cs in (("Bash", ("rm", "rmdir", "mv")), ("PowerShell", ("Remove-Item", "rm", "del", "Move-Item"))) for c in cs])):
+        rules[kind] = [*rules.get(kind, []), *(w for w in wanted if w not in rules.get(kind, []))]
+    # ストリームデックの状態表示など、名前を挙げたフックだけを普段の設定から写す
+    source = Path.home() / ".claude" / "settings.json"
+    wanted, hooks = conf.get("share_hooks", []), {}
+    if wanted and source.exists():
+        for event, groups in json.loads(source.read_text(encoding="utf-8")).get("hooks", {}).items():
+            keep = [g for g in groups if any(w in h.get("command", "") for h in g.get("hooks", []) for w in wanted)]
+            if keep:
+                hooks[event] = keep
+        new["hooks"] = hooks
+    if new != cur or not path.exists():
+        path.write_text(json.dumps(new, ensure_ascii=False, indent=2), encoding="utf-8")
+    guide = home / "CLAUDE.md"
+    if not guide.exists():
+        guide.write_text((HERE / "guide.md").read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def carry_trust(home, cwd, source=None):
+    """普段の Claude Code で「信頼する」を選んだフォルダだけ、ローカルでも信頼済みにする。初めてのフォルダでは確認が出る。"""
+    if not cwd:
+        return
+    key, path = str(cwd).replace("\\", "/").rstrip("/"), home / ".claude.json"
+    try:
+        known = json.loads((source or Path.home() / ".claude.json").read_text(encoding="utf-8")).get("projects", {})
+        mine = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    entry = mine.setdefault("projects", {}).setdefault(key, {})
+    if known.get(key, {}).get("hasTrustDialogAccepted") is True and not entry.get("hasTrustDialogAccepted"):
+        entry["hasTrustDialogAccepted"] = True
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(mine, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+
+
+if __name__ == "__main__":
+    # 標準入力を別の番号へ移し、元の場所は空にする。入力を待ったままだと、numpy などの読み込みが固まる(Windows)
+    lines = os.fdopen(os.dup(0), encoding="utf-8")
+    nul = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nul, 0)
+    os.close(nul)
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    out, sys.stdout = sys.stdout, sys.stderr     # 部品が print しても、やり取りの行に混ざらないようにする
+    Hub(out).serve(lines)

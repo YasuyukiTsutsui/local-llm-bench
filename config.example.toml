@@ -1,0 +1,151 @@
+# モデルと起動条件の設定。モデルを切り替えるときは active を書き換える
+# (一時的に変えるだけなら、各スクリプトに --model <名前> を付ける)。
+
+active = "unsloth-iq3m"
+
+[paths]
+llama_dir  = "F:/llm/llama.cpp"   # この下に <version>/ を作る
+models_dir = "F:/llm/models"      # この下に <配布元>/<リポジトリ>/ を作る
+
+[llama]
+version = "b13584"                # 画像対応は b13489 以降
+cuda    = "13.5"                  # 配布 zip の名前に入る CUDA の版
+
+# ネット調査に使う既存ハーネス OpenCode(https://opencode.ai/docs/ )
+[research]
+opencode  = "F:/llm/opencode/v2.6.6/opencode.exe"
+work_dir  = "F:/llm/research"      # 作業フォルダ。リポジトリの外に置き、CLAUDE.md などを読ませない
+ctx = 65536
+reasoning_effort = "medium"
+minutes = 45                      # 調査時間の上限(レポート作成は別)
+
+# 対話用のハーネス(scripts/agent.py で起動)
+[agents]
+opencode = "F:/llm/opencode/v2.6.6/opencode.exe"
+pi       = "F:/llm/harness/pi/v1.10.0/pi.exe"
+goose    = "F:/llm/harness/goose/v1.64.0/goose-package/goose.exe"
+home_dir = "F:/llm/harness/home"  # 設定と履歴の置き場。普段のユーザーフォルダは見せない
+log_dir  = "F:/llm/harness/logs"  # 外部への通信の記録
+ctx = 65536
+reasoning_effort = "medium"
+
+[server]
+host = "127.0.0.1"                # このPCの中からだけ使う
+port = 8091
+startup_timeout = 600             # 秒
+
+# 全モデル共通の既定値。[models.<名前>] に同じ項目を書くと、そのモデルだけ上書きされる
+[defaults]
+ctx = 8192
+gpu_layers = "auto"               # "auto" は空き VRAM に合わせる。数値や "all" も可
+mmproj_gpu = true                 # 画像処理を GPU で。最初の文字まで約18秒→約1秒、生成は約54→約40 token/s、VRAM 約15.6GB(8K 文脈で実測)
+temperature = 1.0
+top_p = 0.95
+top_k = 64
+min_p = 0.0
+reasoning_effort = "low"          # low / medium / high / xhigh
+extra_args = []                   # llama-server にそのまま渡す追加オプション
+
+# ---- モデル ----
+# 追加するときは [models.<名前>] を1つ増やす。必須は repo と file。
+# 画像入力を使うなら mmproj も書く。mmproj_repo を省くと repo と同じ場所から取る。
+
+[models.unsloth-iq3m]
+repo = "unsloth/Muse-Glimmer-1.5-30B-GGUF"
+file = "Muse-Glimmer-1.5-30B-UD-IQ3_M.gguf"
+mmproj = "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+
+[models.unsloth-iq2m]
+repo = "unsloth/Muse-Glimmer-1.5-30B-GGUF"
+file = "Muse-Glimmer-1.5-30B-UD-IQ2_M.gguf"
+mmproj = "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+
+[models.unsloth-q4kxl]
+repo = "unsloth/Muse-Glimmer-1.5-30B-GGUF"
+file = "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf"
+mmproj = "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+
+# CHiPS-Abliterated 版(拒否を減らした改変版)。mmproj は無改変なので Unsloth のものを共用する
+[models.chips-iq3m]
+repo = "Kujirachan/Muse-Glimmer-1.5-30B-CHiPS-Abliterated-GGUF"
+file = "Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-IQ3_M.gguf"
+mmproj_repo = "unsloth/Muse-Glimmer-1.5-30B-GGUF"
+mmproj = "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+
+[models.chips-iq2m]
+repo = "Kujirachan/Muse-Glimmer-1.5-30B-CHiPS-Abliterated-GGUF"
+file = "Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-IQ2_M.gguf"
+mmproj_repo = "unsloth/Muse-Glimmer-1.5-30B-GGUF"
+mmproj = "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+
+[models.chips-q4kxl]
+repo = "Kujirachan/Muse-Glimmer-1.5-30B-CHiPS-Abliterated-GGUF"
+file = "Muse-Glimmer-1.5-30B-CHiPS-Abliterated-UD-Q4_K_XL.gguf"
+mmproj_repo = "unsloth/Muse-Glimmer-1.5-30B-GGUF"
+mmproj = "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+
+# 株価予測の段階1(stock/)。実際の売買はしない
+[stock]
+model = "chips-iq3m"       # 作業検証の結果で見直す
+cost_one_way = 0.001       # 売買1回(片道)の手数料の仮定。実際の証券会社の値ではない
+samples = 3                # 同じ質問を何回解かせて平均するか
+min_days = 400             # これより少ない日数では、勝ち負けを判定しない
+
+# Claude Terminal のローカル LLM モード(local_mode/)。書き換えると、次に開いたセッションや次の音声から効く
+[local_mode]
+engine = "strata"             # "strata"(コードが速い)か "llama"(文脈 64K)。下の [local_mode.strata] は strata のときだけ効く
+model = "chips-iq3m"
+label = "ローカル LLM"        # タブに出る名前
+ctx = 65536                   # 一度に覚えていられる長さ
+max_output = 8000
+reasoning_effort = "low"      # low / medium / high。上げると賢くなるが、答えが遅くなる
+mmproj_gpu = false            # 画像処理は CPU(65K の文脈で VRAM に収めるため。画像は最初の返事が遅い)
+idle_minutes = 15             # この時間使わないと、VRAM を空ける。次に話しかけると自動で読み込み直す
+home_dir = "F:/llm/claude-local"   # ローカル専用の設定と履歴。普段の Claude Code とは混ざらない
+permission_mode = "acceptEdits"  # フォルダ内の編集は自動、コマンドと削除は毎回確認。"default" なら編集も確認
+server_args = ["--parallel", 2, "--kv-unified", "--cache-ram", 2048]   # 会話と音声の整形で、記憶を取り合わないようにする
+# 手元の1モデルでは使わない道具。説明文だけで約1万トークンあり、答えが遅くなるので外す。戻すときは F:/llm/claude-local/settings.json の deny からも消す
+hide_tools = ["Agent", "SendMessage", "ListAgents", "Workflow", "Monitor", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList",
+              "EnterWorktree", "ExitWorktree", "ReportFindings", "NotebookEdit"]
+share_hooks = ["claude-state-hook.cjs"]   # 普段の設定から写すフック(ストリームデックの Claude ボタンの表示用)
+# --- 音声入力 ---
+whisper = "F:/llm/whisper/large-v3-turbo"
+whisper_device = "cuda"       # GPU で約0.3秒(VRAM 約1.1GB)。"cpu" なら約4秒
+whisper_threads = 8           # CPU で動かすときの数
+whisper_beam = 5
+language = "ja"
+polish = true                 # 聞き取った文章を整える。指示文は local_mode/polish.md、用語は local_mode/words.txt
+polish_timeout = 20           # 秒。間に合わなければ、聞き取ったままの文章を入れる
+auto_send = true              # 話し終えたらそのまま送る(Claude の音声入力と同じ)。false なら入力欄に入れるだけ
+
+[local_mode.sandbox]          # タブをコンテナに閉じ込め、確認なしで進める(local_mode/sandbox.py)
+enabled = true                # false にすると、次に開くタブからコンテナなし・確認つきに戻る
+image = "local-llm-sandbox:2.1.357"   # 「:」の後ろが Claude Code の版。変えたら python local_mode/sandbox.py build
+sandbox_home = "F:/llm/claude-sandbox"   # 中で使う設定と履歴。フォルダごとに分かれる
+keep_home = "F:/llm/sandbox-files"       # タブを閉じても残す置き場。<フォルダごとの名前>/ の直下のフォルダが、中の /home/node/ に出る
+memory = "6g"
+cpus = 6
+
+[local_mode.env]              # ローカルのタブだけに渡す Claude Code の設定
+CLAUDE_CODE_DISABLE_WORKFLOWS = "1"
+CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS = "8000"   # 1回の読み込みや実行結果で、文脈を使い切らないようにする
+BASH_MAX_OUTPUT_LENGTH = "12000"
+CLAUDE_CODE_DISABLE_CRON = "1"
+CLAUDE_CODE_DISABLE_ARTIFACT = "1"
+CLAUDE_CODE_DISABLE_BUNDLED_SKILLS = "1"      # 付属スキルの一覧(約6千文字)を載せない。自分で作ったスキルは使える
+CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1"
+# CLAUDE_CODE_DISABLE_TERMINAL_TITLE は使わない。タブが「作業中」のまま戻らなくなる
+
+[local_mode.strata]
+ctx = 49152                   # 64K では VRAM が足りず、大きく遅くなった(docs/local-mode.md)
+kv = "q8_0"                   # 文脈の記憶を圧縮して、32K と同じ VRAM で 48K を使う。"auto" に戻すなら ctx も 32768 に
+compact_at = 35000            # 会話がこの長さになったら要約する。残りは、道具の結果と答えのための余白
+max_output = 8000
+whisper_device = "cpu"        # モデルで GPU がいっぱいになるため。文字にするまで約4秒
+polish_think = 1200           # Strata では「考えない」指定が効かないので、短く考える分の余裕
+root = "F:/llm/strata/data/terminal/current"
+work_dir = "F:/llm/strata/local"
+exe = "C:/Users/<ユーザー名>/AppData/Local/Strata/components/shapes/glimmer/engine/0.1.90-windows-x86_64-cuda-cuda13/strata-glimmer.exe"
+draft = "F:/llm/strata/models/models/glimmer/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"
+tokenizer = "F:/llm/strata/local/tokenizer"
+

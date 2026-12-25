@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ニュースと株価は、どこまでつながるか</title>
+<style>
+:root{color-scheme:light;--bg:#f6f6f4;--s:#fff;--t:#191919;--t2:#5f5f5f;--g:#e3e3e0;--ax:#a9a9a5;--mut:#b9b9b4;--c1:#257de0;--c2:#f47230;--c3:#00b894;--neg:#dc3c3d;--mid:#efefef;--band:#ececea}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--s:#191919;--t:#efefef;--t2:#a6a6a6;--g:#303030;--ax:#6a6a6a;--mut:#5d5d5d;--c1:#338ced;--c2:#e76624;--c3:#00a888;--neg:#e25a5b;--mid:#383838;--band:#262626}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px/1.75 "Segoe UI","Yu Gothic UI","Hiragino Sans",sans-serif}
+main{max-width:1040px;margin:auto;padding:40px 20px 80px}h1{font-size:34px;line-height:1.3;margin:0 0 12px;text-wrap:balance}h2{font-size:23px;line-height:1.4;margin:56px 0 6px;text-wrap:balance}h3{font-size:15px;margin:0 0 2px}
+p{margin:6px 0 12px;max-width:46em}.lead{font-size:18px}.sub{color:var(--t2);font-size:14px}
+.card{background:var(--s);border:1px solid var(--g);border-radius:10px;padding:18px 18px 12px;margin:14px 0}.how{font-size:13.5px;color:var(--t2);margin:0 0 10px;max-width:none}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}.sc{overflow-x:auto}svg{display:block;width:100%;height:auto;overflow:visible}.sc>svg{min-width:640px}.row .sc>svg{min-width:0}
+svg text{fill:var(--t2);font-size:12px;font-family:inherit}svg .b{fill:var(--t);font-weight:600}svg .t{fill:var(--t)}
+.lg{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;margin:4px 0 8px}.lg span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--k)}.lg .ln::before{height:3px;width:18px;vertical-align:4px;border-radius:0}.lg .dot::before{border-radius:50%}
+#tip{position:fixed;pointer-events:none;background:var(--t);color:var(--s);padding:6px 10px;border-radius:6px;font-size:13px;line-height:1.5;max-width:320px;opacity:0;white-space:pre-line;z-index:9}
+[data-tip]:hover{filter:brightness(1.12)}details{margin:8px 0 4px;font-size:13px}summary{cursor:pointer;color:var(--t2)}table{border-collapse:collapse;font-size:13px;margin:8px 0;font-variant-numeric:tabular-nums}td,th{padding:3px 12px 3px 0;border-bottom:1px solid var(--g);text-align:left;white-space:nowrap}
+.fix{border-left:4px solid var(--c2);padding-left:14px}ul{padding-left:1.2em;max-width:46em}
+</style></head><body><main>
+<h1>ニュースと株価は、どこまでつながるか</h1>
+<p class="lead">ニュースの調子は、同じ日の株価とはっきり連動します。でも、<b>次の日の上げ下げは、ローカル LLM でも単語の分析でも当てられませんでした。</b></p>
+<p class="sub">対象は 1489、TOPIX（連動する ETF 1306 で代用）、S&amp;P 500。2026年12月22日作成。</p>
+
+<h2>1. LLM の予測は、コイン投げの線を越えられなかった</h2>
+<p>2026年4〜12月の各取引日の朝に立たせ、次の始値までに上がるかを、過去の資料だけで答えさせました。</p>
+<div class="card"><p class="how">横の位置＝当たった割合。帯の長さ＝偶然で動きうる幅（95%）。縦線＝コイン投げの50%。ひし形＝毎日「上がる」と答えた場合。帯が50%の線をまたいでいれば、当てる力があるとは言えません。</p>
+<div class="lg"><span class="dot" style="--k:var(--c2)">価格だけ</span><span class="dot" style="--k:var(--c1)">価格＋ニュース</span></div><div class="sc" id="hit"></div><details><summary>数字で見る</summary><div id="hitT"></div></details></div>
+<div class="card"><h3>手数料を引いた成績</h3><p class="how">右へ進むほど日付が新しく、上へ行くほど利益。線どうしの縦の開き＝成績の差。灰色（持ち続けた場合）より下にある間は、何もしないほうが良かったことになります。</p>
+<div class="lg"><span class="ln" style="--k:var(--ax)">持ち続けた場合</span><span class="ln" style="--k:var(--c2)">価格だけ</span><span class="ln" style="--k:var(--c1)">価格＋ニュース</span></div><div class="row" id="eq"></div></div>
+<div class="card"><h3>LLM は、ほとんど言い切らなかった</h3><p class="how">横の位置＝LLM が答えた「上がる確率」。中央の50%から離れるほど自信が強い答え。柱の高さ＝その答えの回数。灰色の帯の外が、50%から8ポイント以上離れた答えです。</p><div class="row" id="hist"></div></div>
+
+<h2>2. 単語は「同じ日」に連動し、「後」では消える</h2>
+<p>利上げ、賃上げ、雇用削減などの話題が、いつもより増えた日を調べました（2025年1月〜2026年12月）。</p>
+<div class="card"><p class="how">左から右へ時間が進みます。丸1つ＝話題1つ。上＝増えると株高、下＝増えると株安。0の線から離れるほど強い関係。色つき＝たくさん試した分を補正しても偶然とは考えにくいもの。<b>「同じ日」で広がった丸が、予測に使える「後」では0に集まります。</b></p>
+<div class="lg"><span class="dot" style="--k:var(--c1)">株高と連動</span><span class="dot" style="--k:var(--neg)">株安と連動</span><span class="dot" style="--k:var(--mut)">偶然の範囲</span></div><div class="row" id="lag"></div></div>
+<div class="card"><h3>見つけた関係は、別の時期で再現したか</h3><p class="how">横＝候補を探した時期（2026年4〜12月）の強さ、縦＝まだ見ていなかった時期（2025年1月〜2026年3月）の強さ。<b>斜めの線の上に乗れば「再現した」</b>。左上と右下の色つきの区画は、向きが逆になったもの。</p><div class="row" id="cand"></div></div>
+
+<h2>3. 国・話題・時期・業種で分けると</h2>
+<div class="card"><p class="how">縦＝話題（まとまりごとに並べた）、横＝時期。青＝増えた日に株高、赤＝株安。四角が大きく濃いほど強い関係。<b>横に同じ色が続く話題だけが、時期によらず続いた関係</b>です。</p><div class="lg"><span style="--k:var(--c1)">株高</span><span style="--k:var(--neg)">株安</span></div><div class="row" id="per"></div></div>
+<div class="card"><h3>業種ごとの、同じ日の連動</h3><p class="how">縦＝業種（「期待・好感」の強い順）、横＝話題。色と大きさの意味は上と同じ。太い枠つき＝補正しても偶然とは考えにくいもの。</p><div class="sc" id="secja"></div><div class="sc" id="secen" style="margin-top:22px"></div></div>
+
+<h2>4. 利上げは、少なくとも20取引日前から織り込まれ始めていた</h2>
+<p>市場の利上げ予想が表れる「1年国債の利回り」を、発表前日を0としてそろえました。</p>
+<div class="card"><p class="how">縦の太い線＝発表日。左が発表前、右が発表後。高さ＝発表前日の利回りとの差。<b>左側が上り坂なら、発表前に織り込みが進んだ</b>ということ。細い線＝会合1回ずつ。0.01%＝1bp。</p>
+<div class="lg"><span class="ln" style="--k:var(--c1)">利上げした会合の平均</span><span class="ln" style="--k:var(--ax)">据え置いた会合の平均</span></div><div class="row" id="pr"></div>
+<p class="sub">日銀の利上げは5回のうち、20取引日前までのデータがある4回。FOMC の利上げは2回だけなので目安です。FOMC の利下げ3回は除きました。日銀の利上げでは、発表後の5日間も利回りが約0.06%上がり続けました。</p></div>
+<div class="card"><h3>利回りが大きく動いた翌日、銀行株はいつ動いたか</h3><p class="how">左から、前日の終値 → 翌朝の始値 → その次の始値。上がり方＝銀行株が指数より強かった幅。前半の坂はニュースを見て朝に買っても取れない部分、後半の坂は取れる可能性がある部分。</p><div class="sc" id="bank"></div>
+<p class="fix"><b>訂正:</b> 先の報告で「始値の後はゼロ」とお伝えしたのは誤りでした。2025年4月の急落の数日に数字が引っぱられていました。後半にも弱い傾向があります。ただし、17業種を試した中の1つなので、まだ確かとは言えません。</p></div>
+
+<h2>5. 単語より「良い話と悪い話の割合」のほうが、雰囲気をつかめる</h2>
+<p>ご提案の、割合で見る方法の試算です。良い見出しと悪い見出しの両方が出た日は、日本で71%、米国で54%ありました（休日も含む）。</p>
+<div class="card"><p class="how">1本＝1週間。0の線から上へ伸びる青＝良い見出しの割合、下へ伸びる赤＝悪い見出しの割合。<b>上下の長さが近い週は、意見が割れています。</b>下の段は同じ週の値動きで、上下の位置がそろうほど、ニュースと相場が同じ向きです。</p><div class="lg"><span style="--k:var(--c1)">良い見出し</span><span style="--k:var(--neg)">悪い見出し</span><span style="--k:var(--ax)">その週の値動き</span></div><div class="sc" id="wkTOPIX"></div><div class="sc" id="wkSP500" style="margin-top:18px"></div></div>
+<div class="card"><h3>割合で見たときの、連動の強さ</h3><p class="how">横の位置＝関係の強さ（0なら無関係）。塗った丸＝全部の見出し、中が空いた丸＝相場の結果を書いただけの記事を除いた場合。2つを結ぶ線の長さ＝「結果の記事」で強く見えていた分。</p><div class="row" id="tone"></div><p class="sub">一度見た期間での試算で、別の時期ではまだ確かめていません。「揺れ」がマイナス＝悪い話が多いほど、次の日の値動きが大きい。</p></div>
+
+<h2>6. 次は、LLM に見出しを1件ずつ読ませる</h2>
+<p>単語を数える代わりに、ローカル LLM に「良い・悪い」「結果の報告か、新しい事実か」を読ませます。先に100件で、Claude の判定と比べました。</p>
+<div class="card"><p class="how">四角1つ＝見出し1件（全100件）。列＝見出しの種類、上＝良い、中央＝どちらでもない、下＝悪い（Claude の判定）。<b>オレンジの枠＝ローカル LLM と判定が分かれたもの</b>。正反対に読んだものは0件でした。</p><div class="sc" id="read"></div><p class="sub">向きの一致94%（合格ラインは80%）、種類の一致86%。この100件のうち、市場全体と関係の薄い見出しが29件ありました。正解を付けたのは Claude 1人なので、絶対の正解ではありません。</p></div>
+<div class="card"><h3>これからの道のり</h3><p class="how">丸＝段階。左から順に進み、塗った丸は終わった段階、輪は進行中、点線は未着手。</p><div class="sc" id="road"></div></div>
+
+<h2>この結果の限界</h2>
+<ul><li>約180日の予測では、的中率に前後7ポイントほどの偶然の幅が出ます。弱い力は見落としている可能性があります。</li>
+<li>日本市場は、漏れを防ぐため2日前までの見出ししか使っていません。前夜のニュースの効果は測れていません。</li>
+<li>過去の見出しは、今の検索で見つかるものだけです。後から注目された記事に偏っているかもしれません。</li>
+<li>手数料は片道0.1%の仮定です。モデルは1種類、質問の仕方も1通りだけです。</li>
+<li>連動していても、原因とは限りません。相場の結果を書いた記事が多く含まれます。</li></ul>
+</main><div id="tip"></div>
+<script id="d" type="application/json">/*DATA*/</script>
+<script>
+const D=JSON.parse(document.getElementById('d').textContent),NM={'1489':'1489',TOPIX:'TOPIX',SP500:'S&P 500'},$=i=>document.getElementById(i);
+const E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),pc=(v,n=1)=>(v*100).toFixed(n)+'%',sg=(v,n=2)=>(v>=0?'+':'−')+Math.abs(v).toFixed(n);
+const sc=(a,b,c,d)=>v=>c+(v-a)/(b-a)*(d-c);
+const svg=(w,h,b)=>`<svg viewBox="0 0 ${w} ${h}" role="img">${b}</svg>`;
+const T=(x,y,s,o='')=>`<text x="${x}" y="${y}" ${o}>${E(s)}</text>`,L=(x1,y1,x2,y2,c='var(--g)',w=1,o='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${o}/>`;
+const C=(x,y,r,f,tip='',o='')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${tip&&`data-tip="${E(tip)}"`} ${o}/>`,R=(x,y,w,h,f,tip='',o='')=>`<rect x="${x}" y="${y}" width="${Math.max(0,w)}" height="${Math.max(0,h)}" fill="${f}" ${tip&&`data-tip="${E(tip)}"`} ${o}/>`;
+const P=(pts,c,w=2,o='')=>`<path d="${pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" ${o}/>`;
+const add=(id,h,t)=>{const e=document.createElement('div');e.className='sc';e.innerHTML=(t?`<h3>${E(t)}</h3>`:'')+h;$(id).append(e);return e};
+const ARM={price:['価格だけ','var(--c2)'],news:['価格＋ニュース','var(--c1)']};
+// 1 的中率
+{const x=sc(.36,.64,130,960);let b='',y=34;for(let v=.4;v<.61;v+=.05){b+=L(x(v),20,x(v),232,Math.abs(v-.5)<.01?'var(--t)':'var(--g)',Math.abs(v-.5)<.01?2:1)+T(x(v),250,Math.round(v*100)+'%','text-anchor="middle"')}
+b+=T(x(.5)+6,14,'コイン投げ','class="t"');
+for(const m of Object.keys(NM)){const h=D.hits.filter(q=>q.market==m);b+=T(0,y+22,NM[m],'class="b" style="font-size:15px"');h.forEach((q,i)=>{const yy=y+6+i*26,[n,c]=ARM[q.arm];b+=R(x(q.lo),yy-4,x(q.hi)-x(q.lo),8,c,'',`opacity=".28" rx="4"`)+C(x(q.hit),yy,7,c,`${NM[m]} ${n}\n的中 ${pc(q.hit)}（${q.n}日）\n幅 ${pc(q.lo,0)}〜${pc(q.hi,0)}`,'stroke="var(--s)" stroke-width="2"')+T(x(q.hi)+8,yy+4,pc(q.hit),'class="t"')});
+const u=x(h[0].up),yy=y+19;b+=`<path d="M${u} ${yy-9}L${u+7} ${yy}L${u} ${yy+9}L${u-7} ${yy}Z" fill="var(--s)" stroke="var(--t)" stroke-width="2" data-tip="毎日「上がる」と答えた場合 ${pc(h[0].up)}"/>`;y+=70}
+$('hit').innerHTML=svg(1000,256,b);$('hitT').innerHTML='<table><tr><th>市場<th>方法<th>日数<th>的中<th>95%の幅<th>毎日「上がる」'+D.hits.map(q=>`<tr><td>${NM[q.market]}<td>${ARM[q.arm][0]}<td>${q.n}<td>${pc(q.hit)}<td>${pc(q.lo,0)}〜${pc(q.hi,0)}<td>${pc(q.up)}`).join('')+'</table>'}
+// 成績
+for(const m of Object.keys(NM)){const e=D.equity[m],n=e.days.length,x=sc(0,n-1,44,268),y=sc(-.2,.25,200,14);let b='';for(const v of [-.2,-.1,0,.1,.2])b+=L(44,y(v),268,y(v),v?'var(--g)':'var(--ax)')+T(38,y(v)+4,(v>0?'+':v<0?'−':'')+Math.abs(v*100)+'%','text-anchor="end"');
+let last='';e.days.forEach((d,i)=>{const q=d.slice(5,7);if(q!=last&&['04','07','10'].includes(q))b+=T(x(i),218,+q+'月');last=q});
+const S=[['hold','var(--ax)'],['price','var(--c2)'],['news','var(--c1)']];S.forEach(([k,c])=>b+=P(e[k].map((v,i)=>[x(i),y(v)]),c));
+const ends=S.map(([k])=>[k,y(e[k][n-1])]).sort((a,b)=>a[1]-b[1]);for(let i=1;i<3;i++)ends[i][1]=Math.max(ends[i][1],ends[i-1][1]+14);ends.forEach(([k,v])=>b+=T(273,v+4,sg(e[k][n-1]*100,1)+'%','class="t"'));
+b+='<g class="cur"></g>'+R(44,10,224,192,'transparent');const el=add('eq',svg(324,224,b),NM[m]),s=el.querySelector('svg');s.onmousemove=ev=>{const r=s.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round((( ev.clientX-r.left)/r.width*324-44)/224*(n-1))));s.querySelector('.cur').innerHTML=L(x(i),14,x(i),200,'var(--ax)');show(ev,`${e.days[i]}\n持ち続け ${sg(e.hold[i]*100,1)}%\n価格だけ ${sg(e.price[i]*100,1)}%\n価格＋ニュース ${sg(e.news[i]*100,1)}%`)};s.onmouseleave=()=>{s.querySelector('.cur').innerHTML='';hide()}}
+// 確率の分布
+for(const a of ['price','news']){const h=D.hist[a],x=sc(35,67,20,400),y=sc(0,240,170,14);let b=R(x(42),14,x(58)-x(42),156,'var(--band)');h.forEach(([v,c])=>{if(c)b+=`<path d="M${x(v-1)+1} 170V${y(c)+4}q0-4 4-4H${x(v+1)-5}q4 0 4 4V170Z" fill="${ARM[a][1]}" data-tip="${v}%前後: ${c}回"/>`});b+=L(20,170,400,170,'var(--ax)')+L(x(50),14,x(50),170,'var(--t)',1.5);for(const v of [36,42,50,58,66])b+=T(x(v),187,v+'%','text-anchor="middle"');b+=T(x(58)+6,40,`帯の外は`)+T(x(58)+6,58,`${D.hist[a+'_n'][0]}回中 ${D.hist[a+'_n'][1]}回`,'class="b"');add('hist',svg(420,192,b),ARM[a][0])}
+// 2 前・同日・後
+const LG=['前日','同じ日','後1日','後5日'];
+for(const m of Object.keys(NM)){const y=sc(-.3,.3,250,16);let b=R(166,8,158,250,'var(--band)','','rx="6"')+T(245,22,'予測に使える','text-anchor="middle"');for(const v of [-.2,0,.2])b+=L(34,y(v),324,y(v),v?'var(--g)':'var(--t)',v?1:1.5)+T(30,y(v)+4,v?sg(v,1):'0','text-anchor="end"');
+LG.forEach((t,j)=>{const cx=70+j*72,used=[];b+=T(cx,274,t,'text-anchor="middle" class="t"');[...D.themes[m]].sort((a,b)=>a.r[j]-b.r[j]).forEach(q=>{const v=q.r[j],yy=y(v);let dx=0;for(let k=0;k<40;k++){dx=(k%2?1:-1)*Math.ceil(k/2)*8;if(!used.some(u=>Math.hypot(u[0]-dx,u[1]-yy)<8))break}used.push([dx,yy]);const s=q.sig[j];b+=C(cx+dx,yy,4,s?(v>0?'var(--c1)':'var(--neg)'):'var(--mut)',`${q.name}（${LG[j]}）\n関係の強さ ${sg(v)}`,'stroke="var(--s)" stroke-width="1"');if(s&&Math.abs(v)>=.195)b+=`<g data-l="${j}"></g>`})});add('lag',svg(330,280,b),NM[m])}
+// 再現
+for(const [k,t] of [['cand','指数: 候補93件 → 確認できたもの 0件'],['candSec','業種: 候補89件 → 確認できたもの 0件']]){const x=sc(-.45,.45,40,400),y=sc(-.45,.45,400,40);let b=R(40,40,180,180,'var(--neg)','','opacity=".07"')+R(220,220,180,180,'var(--neg)','','opacity=".07"');b+=L(40,220,400,220,'var(--ax)')+L(220,40,220,400,'var(--ax)')+L(x(-.42),y(-.42),x(.42),y(.42),'var(--t)',1.5,'stroke-dasharray="5 4"')+T(x(.3)-8,y(.36),'再現の線','class="t" text-anchor="end"')+T(48,58,'向きが逆')+T(392,392,'向きが逆','text-anchor="end"')+T(400,236,'探した時期 →','text-anchor="end"')+T(226,50,'↑ 確かめた時期');
+D[k].forEach(q=>b+=C(x(q.x),y(q.y),4.5,'var(--c1)',`${NM[q.m]||q.m}「${q.n}」${q.k}\n探した時期 ${sg(q.x)}\n確かめた時期 ${sg(q.y)}`,'stroke="var(--s)" stroke-width="1.5" opacity=".85"'));const s=D[k].filter(q=>q.x*q.y>0).length;add('cand',svg(420,410,b),t).insertAdjacentHTML('beforeend',`<p class="sub">向きが同じだったのは ${s}/${D[k].length} 件で、コイン投げと同じくらい。</p>`)}
+// 3 時期
+const cell=(x,y,s,v,tip,o='')=>{const a=Math.min(1,Math.abs(v)/.35),w=s*(.25+.75*Math.sqrt(a));return R(x-s/2,y-s/2,s,s,'var(--mid)','',`rx="3" opacity=".55"`)+R(x-w/2,y-w/2,w,w,v>0?'var(--c1)':'var(--neg)',tip,`rx="2" opacity="${(.35+.65*a).toFixed(2)}" ${o}`)};
+const PR=['2025前半','2025後半','2026前半','2026後半'];
+for(const m of ['TOPIX','SP500']){let y=44,b='';PR.forEach((p,i)=>b+=T(210+i*60,18,p.slice(0,4),'text-anchor="middle"')+T(210+i*60,32,p.slice(4),'text-anchor="middle"'));
+for(const g of D.groups){const q=D.themes[m].filter(t=>t.group==g&&!D.themes[m].some(o=>o.name==t.name+'(専用)'));if(!q.length)continue;b+=T(0,y+13,g,'class="b"')+L(0,y+18,420,y+18);y+=22;q.forEach(t=>{b+=T(10,y+14,t.name.replace('(専用)',''),'class="t"');t.same.forEach((v,i)=>b+=cell(210+i*60,y+10,18,v,`${NM[m]}「${t.name}」${PR[i]}\n関係の強さ ${sg(v)}`));y+=21});y+=8}
+add('per',svg(420,y,b),{TOPIX:'日本（TOPIX）',SP500:'米国（S&P 500）'}[m])}
+// 業種
+for(const l of ['ja','en']){const s=D.sector[l];s.words=s.words.filter(w=>!s.words.includes(w+'(専用)'));const rs=[...s.rows].sort((a,b)=>b.r['期待・好感'][0]-a.r['期待・好感'][0]),cw=66;let b='',y=60;s.words.forEach((w,i)=>{const n=w.replace('(専用)',''),k=n.length>5?n.indexOf('・')+1||4:0,x=170+i*cw;if(k)b+=T(x,24,n.slice(0,k),'text-anchor="middle" class="t"')+T(x,39,n.slice(k),'text-anchor="middle" class="t"');else b+=T(x,39,n,'text-anchor="middle" class="t"')});b+=T(0,39,l=='ja'?'日本':'米国','class="b" style="font-size:15px"');
+rs.forEach(r=>{b+=T(0,y+4,r.name,'class="t"');s.words.forEach((w,i)=>b+=cell(170+i*cw,y,20,r.r[w][0],`${r.name}「${w}」\n関係の強さ ${sg(r.r[w][0])}`,r.r[w][1]?'stroke="var(--t)" stroke-width="2"':''));y+=24});$('sec'+l).innerHTML=svg(170+s.words.length*cw,y,b)}
+// 4 織り込み
+for(const [k,lim] of [['日銀',[-30,20]],['FOMC',[-50,20]]]){const q=D.priced[k],x=sc(-20,5,44,420),y=sc(lim[0],lim[1],250,30);let b=R(44,30,x(0)-44,220,'var(--band)');for(let v=lim[0];v<=lim[1];v+=10)b+=L(44,y(v),420,y(v),v?'var(--g)':'var(--ax)')+T(38,y(v)+4,v?sg(v/100):'0%','text-anchor="end"');
+const ln=(v,c,w,o)=>P(v.map((z,i)=>z==null?null:[x(i-20),Math.max(26,Math.min(256,y(z)))]).filter(Boolean),c,w,o);q.hold.each.forEach(e=>b+=ln(e.v,'var(--ax)',1,'opacity=".28"'));q.hike.each.forEach(e=>b+=ln(e.v,'var(--c1)',1,'opacity=".4"'));b+=ln(q.hold.mean,'var(--ax)',3)+ln(q.hike.mean,'var(--c1)',3);
+b+=L(x(0),22,x(0),254,'var(--t)',3)+T(x(0),16,'発表','text-anchor="middle" class="b"')+T(48,46,'発表前')+T(416,46,'発表後','text-anchor="end"');for(const v of [-20,-15,-10,-5,5])b+=T(x(v),270,v<0?`${-v}日前`:`${v}日後`,`text-anchor="${v==-20?'start':v==5?'end':'middle'}"`);
+add('pr',svg(430,276,b),`${k}（利上げ${q.hike.each.length}回・据え置き${q.hold.each.length}回）`)}
+// 銀行
+{const x=[150,480,810],y=sc(-.6,.8,230,20);let b=R(x[0],20,330,210,'var(--band)');for(const v of [-.5,0,.5])b+=L(100,y(v),860,y(v),v?'var(--g)':'var(--ax)')+T(92,y(v)+4,v?sg(v,1)+'%':'0%','text-anchor="end"');['前日の終値','翌朝の始値','その次の始値'].forEach((t,i)=>b+=T(x[i],252,t,'text-anchor="middle" class="t"'));b+=T(315,38,'夜の間（朝に買っても取れない）','text-anchor="middle"')+T(645,38,'始値の後（取れる可能性がある）','text-anchor="middle"');
+for(const [k,c,t] of [['up','var(--c1)','利回りが大きく上がった翌日'],['down','var(--neg)','大きく下がった翌日']]){const q=D.bank[k],p=[0,q.night,q.night+q.day];b+=P(p.map((v,i)=>[x[i],y(v)]),c,3);p.forEach((v,i)=>b+=C(x[i],y(v),6,c,`${t}（${q.n}日の平均）\n夜の間 ${sg(q.night)}%（誤差 ±${q.night_se.toFixed(2)}）\n始値の後 ${sg(q.day)}%（誤差 ±${q.day_se.toFixed(2)}）`,'stroke="var(--s)" stroke-width="2"'));b+=T(822,y(p[2])+0,t.replace('利回りが','利回りが'),'class="b"')+T(822,y(p[2])+17,`合計 ${sg(p[2])}%`)}
+$('bank').innerHTML=svg(1010,260,b)}
+// 5 週ごと
+for(const m of ['TOPIX','SP500']){const w=D.weekly[m],n=w.length,st=900/n,x=i=>80+i*st,y=v=>130-v*190,yr=v=>270-v*420;let b=T(0,14,NM[m],'class="b" style="font-size:15px"')+T(0,124,'見出し')+T(0,274,'値動き')+L(80,130,980,130,'var(--ax)')+L(80,270,980,270,'var(--ax)');
+for(const v of [.2,.4])b+=T(74,y(v)+4,v*100+'%','text-anchor="end"')+L(80,y(v),980,y(v))+(v<.4?T(74,y(-v)+4,v*100+'%','text-anchor="end"')+L(80,y(-v),980,y(-v)):'');
+let last='';w.forEach((q,i)=>{const tip=`${q.d} の週（見出し${q.n}件）\n良い ${pc(q.pos,0)} / 悪い ${pc(q.neg,0)}\n値動き ${sg(q.ret*100,1)}%`;b+=R(x(i)+1,y(q.pos),st-2,q.pos*190,'var(--c1)',tip,'rx="1.5"')+R(x(i)+1,131,st-2,q.neg*190,'var(--neg)',tip,'rx="1.5"')+R(x(i)+1,q.ret>0?yr(q.ret):270,st-2,Math.abs(q.ret)*420,'var(--ax)',tip,'rx="1.5"');const k=q.d.slice(0,7);if(k!=last&&['01','04','07','10'].includes(k.slice(5)))b+=T(x(i),330,k.replace('-','年')+'月')+L(x(i),320,x(i),30);last=k});$('wk'+m).innerHTML=svg(1000,336,b)}
+// 割合の強さ
+for(const m of Object.keys(NM)){const x=sc(-.3,.65,84,318);let b='';for(const v of [-.2,0,.2,.4,.6])b+=L(x(v),10,x(v),170,v?'var(--g)':'var(--t)',v?1:1.5)+T(x(v),188,v?sg(v,1):'0','text-anchor="middle"');[['前','前日'],['同日','同じ日'],['後1日','後1日'],['後5日','後5日'],['揺れ','後の揺れ']].forEach(([k,t],i)=>{const [a,c]=D.tone[m][k],y=26+i*32,tip=z=>`${NM[m]} ${t}\n${z?'結果の記事を除く':'全部の見出し'} ${sg((z?c:a).r)}\n前半 ${sg((z?c:a).first)} / 後半 ${sg((z?c:a).second)}`;b+=T(0,y+4,t,'class="t"')+L(x(a.r),y,x(c.r),y,'var(--c1)',2)+C(x(c.r),y,6,'var(--s)',tip(1),'stroke="var(--c1)" stroke-width="2"')+C(x(a.r),y,6,'var(--c1)',tip(0),'stroke="var(--s)" stroke-width="1.5"')});add('tone',svg(330,194,b),NM[m])}
+// 6 読み取り
+{const K=[['R','もう動いた結果'],['N','新しい事実'],['V','見通し・意見'],['X','市場全体と関係が薄い']],s=22;let b=L(70,170,980,170,'var(--g)',0)+T(0,60,'良い','class="b"')+T(0,204,'どちら','class="b"')+T(0,220,'でもない','class="b"')+T(0,325,'悪い','class="b"');K.forEach(([k,t],i)=>{const x0=80+i*230,q=D.read.filter(r=>r.kind==k);b+=T(x0,392,t,'class="b"')+T(x0,410,q.length+'件');[[1,'var(--c1)'],[0,'var(--mut)'],[-1,'var(--neg)']].forEach(([d,c])=>{q.filter(r=>r.dir==d).sort((a,b)=>(a.ld!=a.dir)-(b.ld!=b.dir)).forEach((r,j)=>{const cols=8,x=x0+(j%cols)*(s+3),row=Math.floor(j/cols),n=Math.ceil(q.filter(z=>z.dir==d).length/cols),y=d>0?112-row*(s+3):d<0?286+row*(s+3):208-n*(s+3)/2+row*(s+3),bad=r.ld!=r.dir,w={'1':'良い','0':'どちらでもない','-1':'悪い'};b+=R(x,y,s,s,c,`${r.t}\nClaude: ${w[r.dir]} / LLM: ${w[r.ld]}`,`rx="4" ${bad?'stroke="var(--c2)" stroke-width="4"':''}`)})})});b+=L(0,146,980,146)+L(0,272,980,272);$('read').innerHTML=svg(990,416,b)}
+{const S=[['過去の相場で','予測を試す',2],['単語を','数える',2],['割合で','試算する',2],['100件で','読み取りを確認',2],['約2万件を','LLM が読む',1],['予想とのずれを','測る',0],['見ていない時期','(2022〜24年)で確認',0]];let b='';S.forEach((q,i)=>{const x=70+i*142;if(i)b+=L(x-142+18,40,x-18,40,q[2]?'var(--c1)':'var(--ax)',3,q[2]==0?'stroke-dasharray="4 5"':'');b+=`<circle cx="${x}" cy="40" r="15" fill="${q[2]==2?'var(--c1)':'var(--s)'}" stroke="${q[2]?'var(--c1)':'var(--ax)'}" stroke-width="${q[2]==1?6:3}" ${q[2]?'':'stroke-dasharray="4 4"'}/>`+(q[2]==2?`<path d="M${x-6} 40l4 5l8 -9" fill="none" stroke="var(--s)" stroke-width="2.5"/>`:'')+T(x,80,q[0],'text-anchor="middle" class="t"')+T(x,97,q[1],'text-anchor="middle" class="t"')+T(x,118,['これから','進行中','終わり'][q[2]],'text-anchor="middle"')});$('road').innerHTML=svg(1000,124,b)}
+// 吹き出し
+const tip=$('tip');function show(e,t){tip.textContent=t;tip.style.opacity=1;const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.min(innerWidth-w-8,e.clientX+14)+'px';tip.style.top=(e.clientY+h+24>innerHeight?e.clientY-h-12:e.clientY+16)+'px'}function hide(){tip.style.opacity=0}
+document.addEventListener('mousemove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(t)show(e,t.dataset.tip);else if(!e.target.closest('#eq svg'))hide()});
+</script></body></html>

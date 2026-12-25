@@ -1,0 +1,56 @@
+{
+ "tag": "strata-chips",
+ "model": "glimmer-gsq-rco-iq3_s",
+ "extra": [],
+ "ctx": 65536,
+ "fresh": false,
+ "load_s": null,
+ "vram_before": 15874,
+ "vram_peak": 15879,
+ "rows": [
+  {
+   "case": "文章",
+   "rep": 0,
+   "tokens": 682,
+   "ttft_s": 0.2693394000016269,
+   "total_s": 30.89365700000053,
+   "tps": 22.23723019382559,
+   "finish": "stop",
+   "answer": "日本の四季は、訪れるたびに異なる表情を見せてくれます。\n\n春は、桜が一斉に咲き誇る季節です。ソメイヨシノの白ピンクの花が街並みや川辺を彩り、夜桜の下でライトアップされた景色は幻想的です。暖かな日差しとともに、各地でお花見の賑わいが広がります。\n\n夏は、青々とした緑と清らかな水の季節。富士山を望む景色や、涼しい渓流、祭りの Bon Odori など、エネルギッシュな日本の姿に出会えます。海辺のリゾートや、山の避暑地もおすすめです。\n\n秋は、紅葉が最も美しい季節です。鮮やかな赤や黄色に染まるもみじが、京都や奈良の寺社を華やかに彩ります。空は澄み渡り、穏やかな気候の中で、歴史ある文化をゆっくりと堪能できます。\n\n冬は、雪に覆われた静寂の季節。北国の銀世界はまさに絵画のようで、温泉に浸かりながら眺める景色は格別です。スキーやスノーボードなどのアクティビティも楽しめます。\n\n四季折々の表情を、ぜひ体感してみてください。",
+   "ok": true
+  },
+  {
+   "case": "コード生成",
+   "rep": 0,
+   "tokens": 240,
+   "ttft_s": 0.33835179999732645,
+   "total_s": 3.4270972999947844,
+   "tps": 77.37769265878225,
+   "finish": "stop",
+   "answer": "```python\ndef merge_intervals(intervals):\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted((list(interval) for interval in intervals), key=lambda x: x[0])\n    merged = [sorted_intervals[0]]\n\n    for start, end in sorted_intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n\n    return merged\n```",
+   "ok": true
+  },
+  {
+   "case": "コード編集",
+   "rep": 0,
+   "tokens": 331,
+   "ttft_s": 0.5206873999995878,
+   "total_s": 2.695114599999215,
+   "tps": 151.76410596779536,
+   "finish": "stop",
+   "answer": "```python\nclass Customer:\n    def __init__(self, row):\n        self.name = row['name']\n        self.email = row['email']\n        self.phone = row['phone']\n        self.city = row['city']\n        self.country = row['country']\n        self.plan = row['plan']\n        self.status = row['status']\n        self.note = row['note']\n\n    def get_name(self):\n        value = self.name\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_email(self):\n        value = self.email\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_phone_number(self):\n        value = self.phone\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_city(self):\n        value = self.city\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_country(self):\n        value = self.country\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_plan(self):\n        value = self.plan\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_status(self):\n        value = self.status\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_note(self):\n        value = self.note\n        if value is None:\n            return ''\n        return str(value).strip()\n```",
+   "ok": true
+  },
+  {
+   "case": "構造化出力",
+   "rep": 0,
+   "tokens": 519,
+   "ttft_s": 0.2772781000021496,
+   "total_s": 3.671565399999963,
+   "tps": 152.60935631475087,
+   "finish": "stop",
+   "answer": "```json\n[\n  {\"id\": 1, \"square\": 1, \"even\": false},\n  {\"id\": 2, \"square\": 4, \"even\": true},\n  {\"id\": 3, \"square\": 9, \"even\": false},\n  {\"id\": 4, \"square\": 16, \"even\": true},\n  {\"id\": 5, \"square\": 25, \"even\": false},\n  {\"id\": 6, \"square\": 36, \"even\": true},\n  {\"id\": 7, \"square\": 49, \"even\": false},\n  {\"id\": 8, \"square\": 64, \"even\": true},\n  {\"id\": 9, \"square\": 81, \"even\": false},\n  {\"id\": 10, \"square\": 100, \"even\": true},\n  {\"id\": 11, \"square\": 121, \"even\": false},\n  {\"id\": 12, \"square\": 144, \"even\": true},\n  {\"id\": 13, \"square\": 169, \"even\": false},\n  {\"id\": 14, \"square\": 196, \"even\": true},\n  {\"id\": 15, \"square\": 225, \"even\": false},\n  {\"id\": 16, \"square\": 256, \"even\": true},\n  {\"id\": 17, \"square\": 289, \"even\": false},\n  {\"id\": 18, \"square\": 324, \"even\": true},\n  {\"id\": 19, \"square\": 361, \"even\": false},\n  {\"id\": 20, \"square\": 400, \"even\": true}\n]\n```",
+   "ok": true
+  }
+ ]
+}

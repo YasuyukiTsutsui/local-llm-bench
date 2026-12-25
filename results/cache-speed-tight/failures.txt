@@ -1,0 +1,2 @@
+Strata(今の設定) 1周目: TimeoutError: 180秒たっても答えが終わらない
+Strata chunk512 1周目(+約780 MiB): 3分以上終わらず手で止めた
