@@ -32,4 +32,5 @@ results/x-trends-*/*
 !results/x-trends-*/comparison.md
 # このPCのパスや実行したコマンドの記録。数字は docs/claude-local-plan.md
 results/hybrid/
+results/harness/
 results/away/

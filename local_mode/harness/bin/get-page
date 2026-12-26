@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""ページの原文を取って残す。get-page 名前 URL。本物の中身かどうかも調べる(imozuru の fetch.py)。"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+OUT = Path("/tmp/research/sources")
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    if len(sys.argv) < 3 or not re.fullmatch(r"[\w.-]{1,60}", sys.argv[1]) or not re.match(r"https?://", sys.argv[2]):
+        sys.exit(__doc__)
+    name, url = sys.argv[1:3]
+    OUT.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([sys.executable, "/harness/imozuru/fetch.py", str(OUT), name, url, *sys.argv[3:]], capture_output=True, text=True, timeout=150)
+    line = r.stdout.strip() or r.stderr.strip()[-400:]
+    print(line[:500])
+    if not line.startswith("OK"):
+        print("この原文は読めていない。別の場所を探すか、playwright-cli で開く。")
+        sys.exit(1)
+    with open(OUT.parent / "got.txt", "a", encoding="utf-8") as f:
+        f.write(url + "\n")
+    path = Path(line.split("\t")[2])
+    path = path if path.is_absolute() else OUT / path.name
+    texts = [p for p in OUT.glob(name + ".*") if p.suffix in (".md", ".txt")] or [path]
+    body = texts[0].read_text(encoding="utf-8", errors="replace")
+    lines = body.splitlines()
+    print(f"保存: {texts[0]}({len(lines)}行)\n--- 見出し")
+    heads = [f"{i}: {s[:100]}" for i, s in enumerate(lines, 1) if s.startswith("#")] or [f"{i}: {s[:100]}" for i, s in enumerate(lines, 1) if s.strip()][:12]
+    print("\n".join(heads[:20]))
+    seen, links = set(), []
+    for t, u in re.findall(r"\[([^\]\n]{3,90})\]\((https?://[^)\s]+)\)", body):
+        if u not in seen and u.split("#")[0] != url.split("#")[0]:
+            seen.add(u)
+            links.append(f"{t.strip()[:60]} {u[:160]}")
+    if links:
+        print(f"--- 中のリンク({len(links)}件のうち先頭12)")
+        print("\n".join(links[:12]))
+
+
+main()

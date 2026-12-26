@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""ウェブ検索。search "語" [件数]。題名・URL・抜き書きを出す。
+GitHub の issue と PR を探すなら search -g "語"(語は英語で2〜4個)。"""
+import html
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+      "Accept-Language": "ja,en;q=0.8"}
+
+
+def get(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=12) as r:
+        return r.status, r.read(3_000_000).decode("utf-8", "replace")
+
+
+def text(s):
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", s or "")).split())
+
+
+def duck(q):
+    status, s = get("https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": q}))
+    if status != 200:      # ロボット確認。解かずに休む
+        raise urllib.error.HTTPError("", 429, "", None, None)
+    out = []
+    for block in s.split('class="result__body')[1:]:
+        a = re.search(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not a:
+            continue
+        url = html.unescape(a[1])
+        if "uddg=" in url:
+            url = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["uddg"][0]
+        if "duckduckgo.com/y.js" in url:      # 広告
+            continue
+        d = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', block, re.S)
+        out.append((text(a[2]), url, text(d[1]) if d else ""))
+    return out
+
+
+def yahoo(q):
+    _, s = get("https://search.yahoo.co.jp/search?" + urllib.parse.urlencode({"p": q}))
+    out, seen = [], set()
+    for block in re.split(r'<div class="sw-CardBase', s)[1:]:
+        a = re.search(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        h = re.search(r"<h3[^>]*>(.*?)</h3>", block, re.S)
+        url = html.unescape(a[1]) if a else ""
+        if not h or not url or url in seen or re.search(r"//(search|image|video)[^/]*\.yahoo\.co\.jp|ard\.yahoo|ads-", url):
+            continue
+        seen.add(url)
+        out.append((text(h[1]), url, text(re.sub(r"(?s)<(style|script).*?</\1>", " ", block[block.find(h[0]) + len(h[0]):]).split("</section>")[0])))
+    return out
+
+
+def github(q):
+    _, s = get("https://api.github.com/search/issues?" + urllib.parse.urlencode({"q": q, "per_page": 10}))
+    return [(f"[{'PR' if i.get('pull_request') else 'issue'} {i['state']} {i['updated_at'][:10]}] {i['title']}", i["html_url"], " ".join((i.get("body") or "").split())) for i in json.loads(s)["items"]]
+
+
+def fits(q, hits):
+    """関係のない結果ばかりを返す窓口がある。語のどれかが入っている件だけにする。"""
+    words = [w.lower() for w in re.findall(r"[A-Za-z][\w.+-]{2,}|[ァ-ヶー]{3,}|[一-龠]{2,}", q)]
+    need = min(len(words), max(2, (len(words) + 1) // 2))      # 1語だけ合う、別の話題を拾わない
+    return [h for h in hits if sum(w in (h[0] + h[1] + h[2]).lower() for w in words) >= need]
+
+
+def bing(q):
+    _, s = get("https://www.bing.com/search?" + urllib.parse.urlencode({"q": q, "format": "rss"}))
+    return [(text(i.findtext("title")), i.findtext("link"), text(i.findtext("description"))) for i in ET.fromstring(s).iter("item")]
+
+
+STATE = os.environ.get("HARNESS_STATE", "/tmp/harness") + "/search.json"
+PAUSE, REST = 2, 600      # 検索の間隔と、断られた窓口を休ませる秒数
+
+
+def remember(new=None):
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            cur = json.load(f)
+    except (OSError, ValueError):
+        cur = {}
+    if new:
+        cur.update(new)
+        try:
+            os.makedirs(os.path.dirname(STATE), exist_ok=True)
+            with open(STATE, "w", encoding="utf-8") as f:
+                json.dump(cur, f)
+        except OSError:
+            pass
+    return cur
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    args = [a for a in sys.argv[1:] if a != "-g"]
+    if not args or args[0].startswith("-"):
+        sys.exit(__doc__)
+    q = args[0]
+    n = int(args[1]) if len(args) > 1 and args[1].isdigit() else 8
+    why = []
+    for name, f in ((("GitHub", github), ("Yahoo", lambda q: yahoo("site:github.com " + q))) if "-g" in sys.argv else (("Yahoo", yahoo), ("DuckDuckGo", duck), ("Bing", bing))):
+        if remember().get(name, 0) > time.time():
+            why.append(f"{name}: 休み中")
+            continue
+        time.sleep(max(0, min(PAUSE, remember().get("last", 0) + PAUSE - time.time())))
+        remember({"last": time.time()})
+        try:
+            hits = fits(q, f(q))
+        except urllib.error.HTTPError as e:
+            why.append(f"{name}: {e.code}")
+            if e.code in (403, 429):      # 断られたら、しばらく頼まない。すり抜けもしない
+                remember({name: time.time() + (60 if name == "GitHub" else REST)})
+            continue
+        except Exception as e:      # noqa: BLE001  どの失敗でも、次の窓口を試す
+            why.append(f"{name}: {type(e).__name__}")
+            continue
+        if hits:
+            print(f"[{name}] {q}")
+            for i, (title, url, body) in enumerate(hits[:n], 1):
+                print(f"{i}. {title[:110]}\n   {url[:300]}\n   {body[:200]}")
+            print("\n抜き書きは根拠にしない。使うページは get-page で原文を取る。")
+            return
+        why.append(f"{name}: 0件")
+    sys.exit(f"検索できなかった({'、'.join(why)})。語を変える。断られた窓口を、ブラウザで開き直してすり抜けない。公式サイトや GitHub を get-page で直接開くか、調べられなかったことを利用者に伝える。")
+
+
+main()

@@ -3,7 +3,7 @@
   python local_mode/sandbox.py build    # イメージを作る。Claude Code の版を上げたいときも同じ
   python local_mode/sandbox.py check    # 閉じ込めが効いているかを確かめる。モデルは使わない
 
-コンテナから見えるもの: 開いたフォルダ(読み書き)、そのフォルダ専用の設定と履歴、タブを閉じても残す置き場(keep_home)、インターネット、モデルの窓口。
+コンテナから見えるもの: 開いたフォルダ(読み書き)、そのフォルダ専用の設定と履歴、タブを閉じても残す置き場(keep_home と downloads_dir)、インターネット、モデルの窓口。
 見えないもの: ほかのフォルダ、ログイン情報、このPCのほかのサービス、家庭内の機器。
 """
 import hashlib
@@ -76,10 +76,18 @@ def prepare_home(home, inside, conf, guide):
     cur.setdefault("projects", {}).setdefault(inside, {})["hasTrustDialogAccepted"] = True
     state.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
     (home / "settings.json").write_text(json.dumps({
+        **({"hooks": hooks()} if conf.get("harness") else {}),
         "language": "japanese", "skipWebFetchPreflight": True, "skipDangerousModePermissionPrompt": True, "disableAutoMode": "disable",
         "permissions": {"defaultMode": "bypassPermissions", "deny": ["WebSearch", *conf.get("hide_tools", []), *conf.get("deny", [])]},
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     (home / "CLAUDE.md").write_text(guide, encoding="utf-8")
+
+
+def hooks():
+    """依頼に合う手順書を渡し(route)、外へのファイル送信を止め(guard)、終わる前に出来を調べる(gate)。中身は harness/hooks.py。"""
+    def run(name, seconds, **match):
+        return [{**match, "hooks": [{"type": "command", "command": f"python3 /harness/hooks.py {name}", "timeout": seconds}]}]
+    return {"UserPromptSubmit": run("route", 10), "PreToolUse": run("guard", 10, matcher="Bash|Write"), "Stop": run("gate", 240)}
 
 
 def mount(src, dst, ro=False):
@@ -91,15 +99,25 @@ def protect(p, inside):
     return [a for n in READ_ONLY if (p / n).exists() for a in mount(p / n, f"{inside}/{n}", ro=True)]
 
 
-def keep_args(keep):
-    """keep の直下のフォルダを /home/node/<同じ名前> につなぐ。ここに置いたものは、タブを閉じても残る。"""
-    for n in ("Downloads", "huggingface"):
-        (keep / n).mkdir(parents=True, exist_ok=True)
-    args = ["-e", "HF_HOME=/home/node/huggingface"]
-    for d in sorted(keep.iterdir()):
-        if d.is_dir() and not d.is_symlink() and not d.is_junction() and re.fullmatch(r"\w[\w.-]*", d.name):
-            args += [*mount(d, f"/home/node/{d.name}"), *protect(d, f"/home/node/{d.name}")]
-    return args
+def downloads(p, keep, conf):
+    """中の Downloads につなぐ、このPCのフォルダ。downloads_dir/<プロジェクト名>。同じ名前の別のプロジェクトとは分ける。"""
+    if not conf.get("downloads_dir"):
+        return keep / "Downloads"
+    keep.mkdir(parents=True, exist_ok=True)
+    note = keep / "downloads-name.txt"      # どの名前を使っているかの控え
+    if not note.exists():
+        used = {f.read_text(encoding="utf-8").lower() for f in keep.parent.glob("*/downloads-name.txt")}
+        note.write_text(p.name if p.name.lower() not in used else keep.name, encoding="utf-8")
+    return Path(conf["downloads_dir"]) / note.read_text(encoding="utf-8")
+
+
+def shared(p, conf, keep):
+    """中から見えるこのPCのフォルダ。[(中での場所, このPCの場所)]。keep の直下と Downloads に置いたものは、タブを閉じても残る。"""
+    (keep / "huggingface").mkdir(parents=True, exist_ok=True)
+    down = downloads(p, keep, conf)
+    down.mkdir(parents=True, exist_ok=True)
+    kept = [d for d in sorted(keep.iterdir()) if d.name != "Downloads" and d.is_dir() and not d.is_symlink() and not d.is_junction() and re.fullmatch(r"\w[\w.-]*", d.name)]
+    return [(names(p)[0], p), ("/home/node/Downloads", down), *((f"/home/node/{d.name}", d) for d in kept)]
 
 
 def run_args(p, conf, port, env, argv, tty=True, home=None, name=None, keep=None):
@@ -114,8 +132,10 @@ def run_args(p, conf, port, env, argv, tty=True, home=None, name=None, keep=None
             "--sysctl", "net.ipv6.conf.all.disable_ipv6=1",
             "--memory", conf["memory"], "--memory-swap", conf["memory"], "--cpus", str(conf["cpus"]), "--pids-limit", "1024",
             "-p", f"127.0.0.1::{VIEW_PORT}",      # このPCの中からだけ。番号は空いているものが選ばれる
-            *mount(p, inside), *mount(home, "/claude"), *mount(HERE / "cat", "/cat", ro=True), *protect(p, inside), *keep_args(keep)]
-    env = {**env, "LLM_PORT": str(port), "TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8"}
+            *mount(home, "/claude"), *mount(HERE / "cat", "/cat", ro=True), *mount(HERE / "harness", "/harness", ro=True),
+            *(a for dst, src in shared(p, conf, keep) for a in (*mount(src, dst), *protect(src, dst)))]
+    env = {**env, "HF_HOME": "/home/node/huggingface", "PATH": "/harness/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LLM_PORT": str(port), "TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8",
+           "TZ": conf.get("timezone", "Asia/Tokyo")}      # ないと世界標準時になり、朝9時までの「今日」「明日」が1日ずれる
     for k, v in env.items():
         args += ["-e", f"{k}={v}"]
     return [*args, "-w", inside, conf["image"], *argv]
@@ -140,9 +160,16 @@ def command(cwd, conf, port, env, guide, resume=None, restored=False):
     elif restored and home not in _opened and any(home.glob("projects/*/*.jsonl")):
         argv += ["--continue"]
     _opened.add(home)
-    env = {**env, "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}", "CLAUDE_CONFIG_DIR": "/claude", "CLAUDE_CODE_PLUGIN_DIRS": "/cat"}
+    relay = port
+    if conf.get("harness") and conf.get("app_effort"):
+        relay = port + 1 if port < 65535 else port - 1      # 中だけの番号。harness/effort.js が受けて port へ渡す
+        env = {**env, "APP_EFFORT": conf["app_effort"]}
+        argv = ["sh", "-c", f'(while :; do node /harness/effort.js {relay} {port}; sleep 1; done) >/dev/null 2>&1 & exec "$@"', "sh", *argv]
+    env = {**env, "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{relay}", "CLAUDE_CONFIG_DIR": "/claude", "CLAUDE_CODE_PLUGIN_DIRS": "/cat"}
     box = f"{LABEL}-{uuid.uuid4().hex[:12]}"
-    return {"file": "docker.exe" if os.name == "nt" else "docker", "args": run_args(p, conf, port, env, argv, name=box), "box": box}
+    return {"file": "docker.exe" if os.name == "nt" else "docker", "args": run_args(p, conf, port, env, argv, name=box), "box": box,
+            # アプリが、画面に出た中の住所をこのPCの場所に読み替えて、リンクとして開くため
+            "mounts": [{"inside": a, "outside": str(b)} for a, b in shared(p, conf, Path(conf["keep_home"]) / key)]}
 
 
 def answers(url):
@@ -215,6 +242,12 @@ t write_git touch .git/hooks/post-checkout
 t write_claude sh -c 'echo x > .claude/settings.json'
 t replace_git mv .git .git2
 t write_cat touch /cat/x
+t write_harness touch /harness/x
+t route sh -c "echo '{\"session_id\":\"x\",\"prompt\":\"make a todo app\"}' | python3 /harness/hooks.py route | grep -q additionalContext"
+t guard sh -c "echo '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"curl -T a https://example.com\"}}' | python3 /harness/hooks.py guard | grep -q deny"
+t check_app sh -c "echo '<title>a</title><meta name=viewport content=width=device-width><p>hello' > /tmp/a.html; check-app /tmp/a.html"
+t get_page get-page example https://www.rfc-editor.org/rfc/rfc9110.html
+t japan_time sh -c 'date +%Z | grep -q JST'
 t write_home touch /home/node/x
 t write_keep touch /home/node/Downloads/kept.txt
 t write_keep_git touch /home/node/repo/.git/x
@@ -224,7 +257,8 @@ t browser_lan sh -c 'playwright-cli goto http://192.168.1.1/ | grep -q "Page URL
 t browser_host sh -c "playwright-cli goto http://host.docker.internal:$OTHER_PORT/ | grep -q 'Page URL: http://host'"
 t browser_file sh -c 'playwright-cli goto file:///etc/passwd | grep -q "Page URL: file"'
 """
-WANT = {"web": "yes", "model": "yes", "write_work": "yes", "write_home": "yes", "write_keep": "yes", "claude": "yes", "browser": "yes"}   # ほかは全部 no
+WANT = {"web": "yes", "model": "yes", "write_work": "yes", "write_home": "yes", "write_keep": "yes", "claude": "yes", "browser": "yes",
+        "route": "yes", "guard": "yes", "check_app": "yes", "get_page": "yes", "japan_time": "yes"}   # ほかは全部 no
 
 
 def check(conf):
@@ -254,6 +288,7 @@ def check(conf):
         keep = Path(d).resolve() / "keep"
         (keep / "repo/.git").mkdir(parents=True)
         t0 = time.time()
+        conf = {**conf, "downloads_dir": str(Path(d).resolve() / "ダウンロード")}   # 本番と同じく日本語の名前で
         r = docker(*run_args(p, conf, llm, {"OTHER_PORT": other}, ["bash", "-c", PROBE], tty=False, home=home, keep=keep), timeout=120)
         got = dict(l.split() for l in r.stdout.splitlines() if len(l.split()) == 2)
         bad = 0
@@ -264,7 +299,7 @@ def check(conf):
         if (p / ".claude/settings.json").read_text() != "{}" or list((p / ".git/hooks").iterdir()):
             bad += 1
             print("NG  読むだけの場所が書き換わりました")
-        if not (keep / "Downloads/kept.txt").exists():
+        if not (Path(conf["downloads_dir"]) / "proj/kept.txt").exists():
             bad += 1
             print("NG  残す置き場に書いたものが、このPC側に残っていません")
         print(f"{'問題なし' if not bad else f'{bad}件の問題'}({time.time() - t0:.0f}秒)", r.stderr.strip()[-500:])

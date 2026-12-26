@@ -298,6 +298,25 @@ class Sandbox(unittest.TestCase):
             self.assertTrue(any(a.endswith("target=/home/node/repo/.git,readonly") for a in args))
             self.assertFalse(any("/home/node/repo" in a for a in self.start(d, d / "q")["args"]))
 
+    def test_files_for_the_user_land_in_a_folder_per_project_and_the_app_is_told_where(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            for n in ("p", "q", "other/p"):
+                (d / n).mkdir(parents=True)
+            self.CONF = {**self.CONF, "downloads_dir": str(d / "ダウンロード")}
+            where = lambda cwd: {m["inside"]: m["outside"] for m in self.start(d, cwd)["mounts"]}
+            first = where(d / "p")
+            self.assertEqual(first["/work/p"], str(d / "p"))
+            self.assertEqual(first["/home/node/Downloads"], str(d / "ダウンロード/p"))
+            self.assertTrue((d / "ダウンロード/p").is_dir())
+            self.assertEqual(where(d / "q")["/home/node/Downloads"], str(d / "ダウンロード/q"))
+            self.assertNotEqual(where(d / "other/p")["/home/node/Downloads"], first["/home/node/Downloads"])   # 同じ名前の別のプロジェクト
+            self.assertEqual(where(d / "p"), first)      # 次に開いても同じ場所
+            # アプリに伝える場所は、実際につないだ場所と同じ
+            c = self.start(d, d / "p")
+            for m in c["mounts"]:
+                self.assertIn(f"type=bind,source={m['outside']},target={m['inside']}", c["args"])
+
     def test_browser_view_is_only_on_this_machine_and_named_boxes(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t).resolve()

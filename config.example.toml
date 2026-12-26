@@ -123,8 +123,11 @@ enabled = true                # false にすると、次に開くタブからコ
 image = "local-llm-sandbox:2.1.357"   # 「:」の後ろが Claude Code の版。変えたら python local_mode/sandbox.py build
 sandbox_home = "F:/llm/claude-sandbox"   # 中で使う設定と履歴。フォルダごとに分かれる
 keep_home = "F:/llm/sandbox-files"       # タブを閉じても残す置き場。<フォルダごとの名前>/ の直下のフォルダが、中の /home/node/ に出る
+downloads_dir = "C:/Users/<ユーザー名>/Downloads/ローカルLLM"   # 中の /home/node/Downloads の実体。この下にプロジェクトごとのフォルダができる。「ダウンロード」全体は見せない
 memory = "6g"
 cpus = 6
+harness = true                # 依頼に合う手順書を自動で渡し、できたものを機械で確かめてから終える(local_mode/harness/)。false で前の動きに戻る
+app_effort = "medium"         # アプリ作りの間だけの考える深さ(low / medium / high)。出来は良くなるが、2〜3倍かかる。"" で上げない
 
 [local_mode.env]              # ローカルのタブだけに渡す Claude Code の設定
 CLAUDE_CODE_DISABLE_WORKFLOWS = "1"

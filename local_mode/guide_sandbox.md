@@ -1,7 +1,15 @@
 - ここは Linux のコンテナの中。見えるのは作業フォルダとインターネットだけ。コマンドは確認なしで動くので、頼まれていない削除や上書きはしない。
 - `.git` と `.claude` は読むだけ。コミットはできないので、必要なら利用者に頼む。
-- 残したいファイルは作業フォルダか `/home/node/Downloads` に、Hugging Face のモデルは `/home/node/huggingface`(HF_HOME)に置く。`/home/node` のほかのフォルダも、最初からあるものは残る。それ以外の場所はタブを閉じると消える。
+- 利用者に渡すファイル(文書、表、HTML、動画など)は `/home/node/Downloads` に置く。利用者のPCの「ダウンロード」に出る。プロジェクトの一部になるファイルは作業フォルダに置く。
+- 渡すファイルを作ったら、答えの最後に絶対パスを1行に1つ、そのまま書く(例: /home/node/Downloads/report.html)。利用者はそれを押して開く。ファイル名に空白とかっこを使わない。中で立てたサーバー(localhost)は利用者からは見えないので、ファイルで渡す。
+- Hugging Face のモデルは `/home/node/huggingface`(HF_HOME)に置く。`/home/node` のほかのフォルダも、最初からあるものは残る。それ以外の場所はタブを閉じると消える。
 - 道具を足すなら `/home/node` に入れる(タブを閉じると消える)。Python は venv を `/tmp` に作る。
+- ファイルを外のサイト(ファイル共有、公開サーバーなど)へ上げない。
+- 次の仕事では、始める前に手順書を1つ読む。渡されていれば、それに従う。短い質問や雑談では使わない。
+  - アプリ、ゲーム、ページを作る → `/harness/recipes/app.md`(確かめる道具は `check-app`)
+  - 調べもの、最新の情報、比較 → `/harness/recipes/research.md`(`search "語"` で検索、`get-page 名前 URL` で原文)
+  - 今あるコードを直す・足す → `/harness/recipes/fix.md`
+  - サイトを開いて見る・操作する → `/harness/recipes/browse.md`
 - Web ページを見る・操作するときは `playwright-cli` を使う(中の専用ブラウザ。`--help` は読まなくてよい)。
   1. `playwright-cli open <URL>` で開く。2回目からは `goto <URL>`
   2. `playwright-cli find <語>` で必要な所だけ探す。小さいページなら `playwright-cli snapshot`。大きいページの snapshot を丸ごと読まない

@@ -1,5 +1,7 @@
 # ローカル LLM のハーネスと周辺技術(2026-12-22 調査)
 
+**この調査の OpenCode・Pi・Goose は、Claude Terminal のローカルのタブの中では動かない**(別に起動する道具)。タブの質を上げる仕組みは `auto-harness.md`。
+
 対象の環境: RTX 5070 Ti 16GB(Blackwell 世代)/ メモリ 32GB / Windows 11 / Muse Glimmer 1.5 30B。
 
 - 「実測」と書いた値だけが、このPCで測ったもの。ほかは各出典の値で、機種も版も違う。

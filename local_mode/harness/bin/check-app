@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+// 作った画面を本物のブラウザで開き、機械で分かる不具合を並べる。
+//   check-app <HTML ファイルか URL> [--test /tmp/test.mjs]
+// 問題があれば終了コード 1。--test は、完成の条件を1つずつ確かめるテスト(export default async ({ page, check }) => {...})。
+const { createRequire } = require('module');
+const fs = require('fs');
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { chromium } = createRequire('/usr/local/lib/node_modules/@playwright/cli/package.json')('playwright');
+
+const args = process.argv.slice(2);
+const at = args.indexOf('--test');
+const test = at >= 0 ? args.splice(at, 2)[1] : null;
+const look = args.includes('--look');
+const target = args.find(a => !a.startsWith('--'));
+if (!target) { console.log('check-app <HTML ファイルか URL> [--test /tmp/test.mjs]'); process.exit(2); }
+const isUrl = /^https?:/.test(target);
+if (!isUrl && !fs.existsSync(target)) { console.log('ファイルがない: ' + target); process.exit(2); }
+const url = isUrl ? target : pathToFileURL(path.resolve(target)).href;
+const home = isUrl ? new URL(url).origin : 'file://';
+const bad = new Map(), notes = new Map();
+const said = new Set();      // 同じ問題を、幅や操作のあとごとに繰り返さない
+const add = (map, s) => map.set(s, (map.get(s) || 0) + 1);
+const cut = (s, n = 160) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+
+function listen(page, where) {
+  page.on('pageerror', e => add(bad, `${where}: JavaScript のエラー: ${cut(e.message)} ${cut((e.stack || '').split('\n')[1] || '', 80)}`));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) add(bad, `${where}: console.error: ${cut(m.text())}`); });
+  page.on('response', r => { if (r.status() >= 400 && !/favicon/.test(r.url())) add(bad, `読み込めない(${r.status()}): ${cut(r.url())}`); });
+  page.on('requestfailed', r => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || '')) add(bad, `読み込めない: ${cut(r.url())}`); });
+  page.on('request', r => { if (!isUrl && /^https?:/.test(r.url())) add(bad, `外のサイトに頼っている(つながらないと崩れる): ${cut(r.url(), 100)}`); });
+  page.on('dialog', d => { d.accept(d.type() === 'prompt' ? '1' : undefined).catch(() => {}); });
+}
+
+// 画面の様子を1つの文字列にする。押す前と後で比べる
+const shape = page => page.evaluate(() => {
+  const h = s => { let x = 0; for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return x; };
+  const cv = [...document.querySelectorAll('canvas')].map(c => { try { return h(c.toDataURL()); } catch { return 0; } });
+  const vals = [...document.querySelectorAll('input,select,textarea')].map(e => e.value + e.checked);
+  const cls = [...document.querySelectorAll('*')].map(e => e.className + (e.hidden ? 1 : 0) + (e.getAttribute('style') || '') + (e.open ? 1 : 0)).join('|');
+  let store = ''; try { store = JSON.stringify(localStorage); } catch { /* 使えないページ */ }
+  return [h(document.body.innerText), cv, vals, h(cls), h(store), scrollY, document.activeElement?.tagName === 'INPUT' ? 1 : 0, location.href].join('/');
+}).catch(() => String(Math.random()));
+
+const layout = (page, where, phone) => page.evaluate(phone => {
+  const out = { bad: [], notes: [] }, W = document.documentElement.clientWidth;
+  const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05; };
+  const name = e => '<' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : e.classList[0] ? '.' + e.classList[0] : '') + '>' + ((e.innerText || e.value || '').trim().slice(0, 16));
+  if (document.documentElement.scrollWidth > W + 1) {
+    const wide = [...document.querySelectorAll('body *')].filter(e => seen(e) && e.getBoundingClientRect().right > W + 1).slice(-1)[0];
+    out.bad.push(`横にはみ出す(${document.documentElement.scrollWidth}px / 画面 ${W}px)${wide ? ': ' + name(wide) : ''}`);
+  }
+  for (const i of document.images) if (i.complete && !i.naturalWidth) out.bad.push('画像が出ない: ' + (i.getAttribute('src') || '').slice(0, 80));
+  if (!document.body.innerText.trim() && !document.querySelector('canvas,svg,img')) out.bad.push('画面に何も出ない');
+  const lum = c => { const v = c.map(x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+  const rgb = s => (s.match(/[\d.]+/g) || []).map(Number);
+  const faint = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || !seen(e) || e.disabled) continue;
+    let b = e, bg = null;
+    while (b && !bg) { const s = getComputedStyle(b); if (s.backgroundImage !== 'none') break; const c = rgb(s.backgroundColor); if (c.length === 3 || c[3] === 1) bg = c; else if (c[3] > 0) break; b = b.parentElement; }
+    if (!b) bg = [255, 255, 255];
+    const f = rgb(getComputedStyle(e).color);
+    if (!bg || (f.length === 4 && f[3] < 1)) continue;
+    const [x, y] = [lum(f), lum(bg)].sort((p, q) => q - p);
+    if ((x + .05) / (y + .05) < 3) faint.push(name(e));
+  }
+  if (faint.length) out.bad.push('文字が背景に溶けて読みにくい: ' + [...new Set(faint)].slice(0, 4).join('、'));
+  if (phone) {
+    const small = [...document.querySelectorAll('button,[role=button],select,input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range])')].filter(e => seen(e) && e.getBoundingClientRect().height < 32);
+    if (small.length) out.notes.push(`指で押しにくい(高さ32px未満)${small.length}個: ` + small.slice(0, 4).map(name).join('、'));
+    // 画面の書き換えは1秒に60回とは限らない(144回や240回の画面では、その分速く動いてしまう)
+    const code = [...document.scripts].map(s => s.textContent).join('\n');
+    if (document.querySelector('canvas') && /requestAnimationFrame/.test(code) && !/performance\.now|\bdt\b|delta|elapsed|timestamp|\bacc\b/i.test(code)) out.bad.push('動く速さが画面によって変わる(1秒に240回書き換える画面では4倍速になる)。経過時間で進める: let last=performance.now(),acc=0; function loop(t){acc+=Math.min(t-last,100);last=t;while(acc>=16.7){update();acc-=16.7}draw();requestAnimationFrame(loop)}');
+    if (!document.querySelector('meta[name=viewport]')) out.bad.push('スマホ用の指定がない(<meta name="viewport" content="width=device-width,initial-scale=1">)');
+  }
+  if (!document.title.trim()) out.notes.push('題名(<title>)がない');
+  return out;
+}, phone).then(r => { r.bad.filter(s => !said.has(s) && said.add(s)).forEach(s => add(bad, `${where}: ${s}`)); r.notes.forEach(s => add(notes, `${where}: ${s}`)); });
+
+async function open(browser, where, size) {
+  const ctx = await browser.newContext({ viewport: size, hasTouch: size.width < 500, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(4000);
+  listen(page, where);
+  await page.goto(url, { waitUntil: 'load', timeout: 20000 });
+  await page.waitForTimeout(700);
+  return page;
+}
+
+const BUTTONS = 'button:visible,[role=button]:visible,input[type=submit]:visible,input[type=button]:visible';
+
+// 欄を埋めてから1つずつ押す。押しても何も変わらないものを見つける
+async function press(page) {
+  const fields = page.locator('input:visible,textarea:visible');
+  for (let i = 0; i < Math.min(await fields.count(), 12); i++) {
+    const f = fields.nth(i), type = (await f.getAttribute('type').catch(() => '')) || 'text';
+    const v = { number: '12', date: '2026-01-15', month: '2026-01', time: '09:30', email: 'a@example.com', tel: '0312345678', url: 'https://example.com', text: '確認用', search: '', password: 'abcd1234' }[type] ?? (type === 'text' ? '確認用' : null);
+    if (v && !(await f.inputValue().catch(() => ''))) await f.fill(v, { timeout: 800 }).catch(() => {});
+  }
+  const labels = await page.locator(BUTTONS).evaluateAll(l => l.slice(0, 24).map(e => (e.innerText || e.value || e.getAttribute('aria-label') || e.title || e.id || '').trim().slice(0, 24)));
+  const dead = [], hit = [];
+  for (let i = 0; i < labels.length; i++) {
+    const b = page.locator(BUTTONS).filter(labels[i] ? { hasText: new RegExp('^\\s*' + labels[i].split('\n')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) } : {}).first();
+    const el = (await b.count()) ? b : page.locator(BUTTONS).nth(i);
+    if (!(await el.count()) || await el.isDisabled().catch(() => true)) continue;
+    if (await el.evaluate(e => /active|selected|current|on\b/.test(e.className) || e.getAttribute('aria-pressed') === 'true' || e.getAttribute('aria-selected') === 'true').catch(() => false)) continue;
+    const before = await shape(page);
+    try { await el.click({ timeout: 900 }); } catch (e) { if (/intercepts pointer/.test(e.message)) hit.push(labels[i]); continue; }
+    await page.waitForTimeout(220);
+    // 始めたばかりの「やり直す」などは、変わらなくて正しい
+    if (before === await shape(page) && !/リスタート|やり直|もう一度|リセット|クリア|消去|戻|取り消|閉じ|最初|今日|restart|reset|clear|undo|close|cancel/i.test(labels[i])) dead.push(labels[i] || '(名前なし)');
+    await page.keyboard.press('Escape').catch(() => {});
+  }
+  if (dead.length) add(bad, '押しても何も変わらない: ' + [...new Set(dead)].slice(0, 6).join('、') + '(働かないか、結果の表示がない)');
+  if (hit.length) add(notes, '別のものが重なっていて押せないことがある: ' + [...new Set(hit)].slice(0, 5).join('、'));
+  return labels;
+}
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--no-sandbox'] });      // 守りはコンテナ
+  const lines = Object.assign([], { shown: 0 });
+  let all = 0;
+  try {
+    const phone = await open(browser, 'スマホの幅', { width: 390, height: 844 });
+    if (look) {      // 画像を見られないモデルのために、並びを文字で出す
+      console.log(await phone.evaluate(() => [...document.querySelectorAll('h1,h2,h3,p,label,button,input,select,textarea,canvas,svg,img,table,li,th,td,output,[id]')].map(e => {
+        const r = e.getBoundingClientRect(), s = getComputedStyle(e), own = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data.trim()).join(' ').trim();
+        if (r.width < 2 || r.height < 2 || s.visibility === 'hidden' || (!own && !/^(BUTTON|INPUT|SELECT|TEXTAREA|CANVAS|SVG|IMG)$/i.test(e.tagName))) return '';
+        return `${e.tagName.toLowerCase()} 「${(own || e.placeholder || e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 26)}」 左${Math.round(r.left)} 上${Math.round(r.top)} 幅${Math.round(r.width)} 高${Math.round(r.height)} 字${parseInt(s.fontSize)} 色${s.color} 地${s.backgroundColor}`;
+      }).filter(Boolean).slice(0, 26).join('\n')));
+      await browser.close();
+      process.exit(0);
+    }
+    await layout(phone, 'スマホの幅', true);
+    const wide = await open(browser, 'PC の幅', { width: 1280, height: 800 });
+    await layout(wide, 'PC の幅', false);
+    const labels = await press(wide);
+    if (await wide.locator('canvas').count()) for (const k of ['Enter', 'Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp']) { await wide.keyboard.press(k).catch(() => {}); await wide.waitForTimeout(500); }
+    await press(phone).catch(() => {});
+    await layout(phone, 'スマホの幅(操作のあと)', true);
+    lines.push(`ボタン: ${labels.filter(Boolean).slice(0, 14).map(s => s.split('\n')[0]).join(' / ') || 'なし'}`);
+    if (test) {
+      if (/check\(\s*(['"`]).*?\1\s*,\s*(await\s+)?(page\.evaluate\(\s*\(\)\s*=>\s*)?(true|1|!0)\s*\)/.test(fs.readFileSync(test, 'utf8'))) add(bad, 'テストに、いつも通るだけの check(…, true) がある。画面から読んだ値で確かめる');
+      let ok = 0;
+      const page = await open(browser, 'テスト', { width: 1280, height: 800 });
+      page.setDefaultTimeout(3000);
+      const check = async (what, value) => { all++; let v = false; try { v = !!(typeof value === 'function' ? await value() : await value); } catch { /* 外れとして数える */ } if (v) { ok++; return; }
+        // 直す手がかりに、そのときの画面の文字と入力欄を見せる
+        const now = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').trim().slice(0, 170) + ' / 入力欄: ' + [...document.querySelectorAll('input,select')].slice(0, 8).map(e => (e.id || e.name || e.type) + '=' + e.value).join(', ')).catch(() => '');
+        add(bad, `条件を満たさない: ${cut(what, 100)}${lines.shown++ < 4 ? `\n    そのときの画面: ${cut(now, 330)}` : ''}`); };
+      // 前の操作の残りを消して、初めて開いた状態に戻す
+      const fresh = async () => { await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await page.goto(url, { waitUntil: 'load' }); await page.waitForTimeout(200); };
+      let timer;
+      try {
+        const f = (await import(pathToFileURL(path.resolve(test)).href)).default;
+        await Promise.race([f({ page, check, fresh, browser }), new Promise((_, no) => { timer = setTimeout(() => no(new Error('60秒で終わらない')), 60000); })]);
+      } catch (e) { add(bad, `テストが途中で止まった(${all}個目のあと): ${cut(e.message.split('\n')[0], 220)}`); }
+      clearTimeout(timer);
+      if (!all) add(bad, 'テストに check(...) が1つもない');
+      lines.push(`テスト: ${ok}/${all} 通った`);
+    }
+  } catch (e) { add(bad, '開けない: ' + cut(e.message.split('\n')[0])); }
+  await browser.close();
+  const show = m => [...m].slice(0, 12).map(([s, n]) => `- ${s}${n > 1 ? `(${n}回)` : ''}`).join('\n');
+  console.log(lines.join('\n'));
+  if (bad.size) console.log(`問題 ${bad.size}件\n${show(bad)}`);
+  if (notes.size) console.log(`気になる点(直すほうがよい)\n${show(notes)}`);
+  if (!bad.size) console.log('機械で分かる問題はなし(見た目の良し悪しは見ていない)');
+  if (!isUrl) try {      // 終わるときの検査(hooks.py)が見る控え
+    fs.mkdirSync('/tmp/harness', { recursive: true });
+    fs.appendFileSync('/tmp/harness/checked.jsonl', JSON.stringify({ file: fs.realpathSync(target), mtime: fs.statSync(target).mtimeMs, ok: !bad.size, test: all, bad: [...bad.keys()].slice(0, 8) }) + '\n');
+  } catch { /* 控えが残らなくても、結果は出ている */ }
+  process.exit(bad.size ? 1 : 0);
+})();

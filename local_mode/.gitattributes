@@ -1,0 +1,2 @@
+# コンテナ(Linux)の中で動かすので、Windows の改行にしない
+harness/** text eol=lf
