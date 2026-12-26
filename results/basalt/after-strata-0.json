@@ -1,0 +1,40 @@
+{
+ "stage": "after",
+ "engine": "strata",
+ "rep": 0,
+ "vram_before": 768,
+ "start_fails": [],
+ "rows": [
+  {
+   "ttft_s": 15.564388700004201,
+   "total_s": 19.69569830002729,
+   "tokens": 268,
+   "tps": 64.62841710011467,
+   "prompt": 38287,
+   "reused": 138,
+   "read": 38149,
+   "finish": "stop",
+   "answer": "600-44200\n\n本資料は、Claude Terminal上でローカルLLM `chips-iq3m` を直接操作できる「ローカルLLMモード」の仕様をまとめたものである。Claude CodeのCLIを基盤とし、音声入力、ブラウザ操作、Dockerによるサンドボックス化に対応する。GPU使用量や文脈長の最適化、要約開始条件の調整など、実測に基づく性能検証結果も記載されている。",
+   "step": "初回",
+   "seed": 600,
+   "ok": true
+  },
+  {
+   "ttft_s": 0.23237280000466853,
+   "total_s": 5.806226000015158,
+   "tokens": 398,
+   "tps": 71.22541368675674,
+   "prompt": 38588,
+   "reused": 38554,
+   "read": 34,
+   "finish": "stop",
+   "answer": "600-44200\n\n- Claude Terminalのタブから、ローカルの `chips-iq3m`（非検閲版）をClaude CodeのCLI経由で直接操作できる。\n- 文脈は48Kに拡張され、要約（コンパクション）が約33,600トークンで1回程度に抑制された。\n- Dockerによるサンドボックスで実行され、確認なし・権限迸回避により安全性を確保している。\n- 専用ブラウザ（Chromium）を内蔵し、AIが自律操作できるほか、別窓から人間がいつでも操作を代われる。\n- 音声はWhisperで文字化し、ローカルLLMが整形・誤り修正してから送信する仕組みを採用している。",
+   "step": "続き",
+   "seed": 600,
+   "ok": true
+  }
+ ],
+ "loaded": 15783,
+ "with_ballast": 15833,
+ "vram_peak": 15852
+}

@@ -1,0 +1,40 @@
+{
+ "stage": "after",
+ "engine": "basalt",
+ "rep": 2,
+ "vram_before": 773,
+ "start_fails": [],
+ "rows": [
+  {
+   "ttft_s": 16.77930860000197,
+   "total_s": 20.673590199963655,
+   "tokens": 296,
+   "tps": 75.7520976405256,
+   "prompt": 38298,
+   "reused": 0,
+   "read": 38298,
+   "finish": "stop",
+   "answer": "44214\n\nこの資料は、ローカルLLM（chips-iq3m非検閲版）をClaude Code CLI経由で使う「ローカルLLMモード」と、その周辺のハーネス・評価・委譲の仕組みをまとめたものです。\n\nClaude TerminalのタブからDockerコンテナ内に閉じ込め、確認なしで作業させる一方、開いたフォルダ以外やログイン情報にはアクセスできず、`.git`等の実行されうる場所は読み取り専用にするなど安全対策を講じています。音声入力はWhisperで文字化し、ローカルLLMで整形してから送信します。ブラウザ操作もサンドボックス内のChromium経由で行え、別窓で人が代われる設計です。\n\n併せて、OpenCode・Pi・Gooseを使ったハーネスの安全対策、Claude ProとローカルLLMを連携させて使用量を8割削減する実験、ベンチマークやブラウザ操作の採点結果、タスク委譲のためのスクリプト（delegate.py等）の仕様も記載されています。",
+   "step": "初回",
+   "seed": 602,
+   "ok": true
+  },
+  {
+   "ttft_s": 0.3506749999942258,
+   "total_s": 4.064483100024518,
+   "tokens": 373,
+   "tps": 100.16672643827928,
+   "prompt": 38570,
+   "reused": 38296,
+   "read": 274,
+   "finish": "stop",
+   "answer": "44214\n- Claude Terminal のタブからローカル LLM（chips-iq3m 非検閲版）を Claude Code CLI 経由で使う仕組みで、文脈は 48K、タブは Docker コンテナ内に閉じ込め、確認なしで進む。\n- 音声入力は Whisper で文字化し、ローカル LLM が整形・誤変換修正してから送信する。整形結果が元と食い違う場合は元の文を保持する。\n- サンドボックスでは開いたフォルダのみ読み書きでき、`.git`・`.claude` 等は読み取り専用、他フォルダ・ログイン情報・家庭内機器にはアクセスできず、ブラウザも専用 Chromium で隔離される。\n- モデル起動・音声整形・ブラウザ操作を `hub.py` が JSON 通信で統括し、設定は `config.toml` の `[local_mode]` 等で管理する。`enabled=false` で確認つきモードに戻る。\n- 併せて、OpenCode/Pi/Goose ハーネスの安全対策（NetGuard による通信拒否等）、Claude Pro とローカル LLM 連携による使用量 83% 削減の実測、ベンチマーク（コード修正・ブラウザ操作等）の採点結果や `delegate.py` によるタスク委譲の仕様が記載されている。",
+   "step": "続き",
+   "seed": 602,
+   "ok": true
+  }
+ ],
+ "loaded": 14492,
+ "with_ballast": 14813,
+ "vram_peak": 15177
+}

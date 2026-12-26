@@ -1,0 +1,41 @@
+{
+ "stage": "tight",
+ "engine": "strata",
+ "rep": 1,
+ "time": "2026-12-26 06:01:29",
+ "vram_before": 827,
+ "start_fails": [],
+ "rows": [
+  {
+   "ttft_s": 17.693750499980524,
+   "total_s": 22.746102700009942,
+   "tokens": 259,
+   "tps": 51.0653235929391,
+   "prompt": 38287,
+   "reused": 138,
+   "read": 38149,
+   "finish": "stop",
+   "answer": "42807\n\nこの資料は、クラウドのClaude Codeに頼らないローカルLLM活用の設計記録である。Claude Terminalのタブ内でローカルモデルを直接操作でき、音声入力や専用ブラウザによるWeb調査にも対応する。Dockerによるサンドボックスで外部への情報漏洩や誤操作を防ぎつつ、Claudeと分担させることでAPI利用量を最大83%削減した実測結果も示す。",
+   "step": "初回",
+   "seed": 401,
+   "ok": true
+  },
+  {
+   "ttft_s": 0.24272620002739131,
+   "total_s": 2.7845998000120744,
+   "tokens": 182,
+   "tps": 71.20731731156525,
+   "prompt": 38579,
+   "reused": 38545,
+   "read": 34,
+   "finish": "stop",
+   "answer": "42807\n\n- Claude Terminalのローカルタブで、ローカルLLMを直接操作できる\n- Dockerによるサンドボックスで、誤操作や情報漏洩を防ぐ\n- 専用ブラウザを使い、Web検索や調査を自動化できる\n- Claude Codeと分担し、API利用量を最大83%削減できる\n- 音声入力に対応し、Whisperで文字起こししてからLLMが整形する",
+   "step": "続き",
+   "seed": 401,
+   "ok": true
+  }
+ ],
+ "others": 1094,
+ "load_s": 15.098969499988016,
+ "vram_peak": 15848
+}

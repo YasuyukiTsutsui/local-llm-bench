@@ -1,0 +1,40 @@
+{
+ "stage": "after",
+ "engine": "strata",
+ "rep": 1,
+ "vram_before": 780,
+ "start_fails": [],
+ "rows": [
+  {
+   "ttft_s": 15.43537300004391,
+   "total_s": 21.329069200030062,
+   "tokens": 492,
+   "tps": 83.30935008172861,
+   "prompt": 38287,
+   "reused": 138,
+   "read": 38149,
+   "finish": "stop",
+   "answer": "601-44207\n\n本資料は、ローカルLLMをClaude Codeに接続し、音声入力・ブラウザ操作・サンドボックスによる安全対策までを実装した仕組みをまとめた開発記録である。モデルはchips-iq3m、文脈48K、Strataエンジンを使い、確認なしで進む閉じ込め実行と、ブラウザ画面を別窓で操作できる機能を持つ。さらに、Claudeの使用量を8割減らすハイブリッド方式や、OpenCode・Pi・Gooseによる検証結果も示し、ローカル推論の実用性を裏付ける。設定はconfig.toml中心で、compact_atによる要約制御、GPU空き時間、Whisperによる音声認識など運用パラメータも詳細に記載されている。",
+   "step": "初回",
+   "seed": 601,
+   "ok": true
+  },
+  {
+   "ttft_s": 0.2534040000173263,
+   "total_s": 6.463274999987334,
+   "tokens": 449,
+   "tps": 72.14320555163927,
+   "prompt": 38812,
+   "reused": 38778,
+   "read": 34,
+   "finish": "stop",
+   "answer": "601-44207\n\n- ローカルLLM `chips-iq3m`（非検閲版）を、Claude CodeのCLI経由でClaude Terminalから直接指示できる仕組みになっている。\n- 文脈は48K、推論エンジンはStrata（`llama-server`に切替可能）を使い、音声はWhisperで文字化してからローカルLLMが整形する。\n- Dockerコンテナのサンドボックスで閉じ込め、確認なし（bypass permissions）で実行する。開いたフォルダ内は読み書き可だが、`.git`・`.claude`などは読み取り専用で、コミットはコンテナ内ではできない。\n- 専用ブラウザ（Chromium）をサンドボックス内で自分で操作でき、別窓で画面を見て「Enable interactive mode」でいつでも操作を代われる。ログイン情報は使わない。\n- Claude CodeのPro枠を5倍相当で使うハイブリッド方式により、使用量を約8割削減できることを実測。ハーネスはOpenCode・Pi・Gooseを検証し、調査はOpenCode、日常作業はPiが推奨されている。",
+   "step": "続き",
+   "seed": 601,
+   "ok": true
+  }
+ ],
+ "loaded": 15779,
+ "with_ballast": 15844,
+ "vram_peak": 15848
+}

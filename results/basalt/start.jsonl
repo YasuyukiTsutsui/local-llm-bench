@@ -1,0 +1,48 @@
+{"name": "r256-text-48k", "try": 0, "before": 927, "ok": false, "why": "needs 1617 MiB, 1560 MiB available"}
+{"name": "r256-spec8-text-48k", "try": 0, "before": 927, "ok": false, "why": "needs 1617 MiB, 1557 MiB available"}
+{"name": "r256-text-32k", "try": 0, "before": 927, "ok": true, "load": 7.3, "after": 14651, "answer": "東京"}
+{"name": "r256-nvfp4-text-48k", "try": 0, "before": 932, "ok": true, "load": 7.3, "after": 14691, "answer": "東京"}
+{"name": "nospec-text-48k", "try": 0, "before": 932, "ok": true, "load": 6.3, "after": 12503, "answer": "東京"}
+{"name": "r256-text-48k", "try": 1, "before": 932, "ok": true, "load": 7.3, "after": 14651, "answer": "東京"}
+{"name": "r256-spec8-text-48k", "try": 1, "before": 932, "ok": true, "load": 7.3, "after": 14655, "answer": "東京"}
+{"name": "r256-text-32k", "try": 1, "before": 932, "ok": true, "load": 7.9, "after": 14651, "answer": "東京"}
+{"name": "r256-nvfp4-text-48k", "try": 1, "before": 932, "ok": true, "load": 7.3, "after": 14691, "answer": "東京"}
+{"name": "nospec-text-48k", "try": 1, "before": 932, "ok": true, "load": 6.7, "after": 12503, "answer": "東京"}
+{"name": "r300-text-48k", "try": 0, "before": 930, "ok": true, "load": 6.9, "after": 14651, "answer": "東京"}
+{"name": "r256-text-48k", "try": 0, "before": 932, "ok": true, "load": 7.3, "after": 14651, "answer": "東京"}
+{"name": "r300-vision-48k", "try": 0, "before": 932, "ok": false, "why": "needs 1758 MiB, 1631 MiB available"}
+{"name": "r256-vision-48k", "try": 0, "before": 932, "ok": false, "why": "needs 1746 MiB, 1650 MiB available"}
+{"name": "r300-text-48k", "try": 1, "before": 936, "ok": true, "load": 7.3, "after": 14651, "answer": "東京"}
+{"name": "r256-text-48k", "try": 1, "before": 936, "ok": true, "load": 7.3, "after": 14657, "answer": "東京"}
+{"name": "r300-vision-48k", "try": 1, "before": 933, "ok": false, "why": "needs 1756 MiB, 1615 MiB available"}
+{"name": "r256-vision-48k", "try": 1, "before": 933, "ok": false, "why": "needs 1779 MiB, 1612 MiB available"}
+{"name": "r300-text-48k", "try": 2, "before": 933, "ok": false, "why": "needs 1661 MiB, 1646 MiB available"}
+{"name": "r256-text-48k", "try": 2, "before": 933, "ok": true, "load": 7.3, "after": 14652, "answer": "東京"}
+{"name": "r300-vision-48k", "try": 2, "before": 933, "ok": false, "why": "needs 1795 MiB, 1617 MiB available"}
+{"name": "r256-vision-48k", "try": 2, "before": 938, "ok": false, "why": "needs 1746 MiB, 1650 MiB available"}
+{"name": "r300-text-48k", "try": 3, "before": 933, "ok": true, "load": 7.2, "after": 14650, "answer": "東京"}
+{"name": "r256-text-48k", "try": 3, "before": 933, "ok": true, "load": 6.9, "after": 14652, "answer": "東京"}
+{"name": "r300-vision-48k", "try": 3, "before": 933, "ok": false, "why": "needs 1790 MiB, 1664 MiB available"}
+{"name": "r256-vision-48k", "try": 3, "before": 933, "ok": false, "why": "needs 1746 MiB, 1664 MiB available"}
+{"name": "r300-text-48k", "try": 4, "before": 933, "ok": true, "load": 7.3, "after": 14652, "answer": "東京"}
+{"name": "r256-text-48k", "try": 4, "before": 933, "ok": true, "load": 7.3, "after": 14652, "answer": "東京"}
+{"name": "r300-vision-48k", "try": 4, "before": 933, "ok": false, "why": "needs 1790 MiB, 1664 MiB available"}
+{"name": "r256-vision-48k", "try": 4, "before": 933, "ok": false, "why": "needs 1746 MiB, 1633 MiB available"}
+{"name": "r256-vision-24k", "try": 0, "before": 933, "ok": true, "load": 8.3, "after": 14716, "answer": "東京"}
+{"name": "r256-vision-16k", "try": 0, "before": 933, "ok": true, "load": 8.4, "after": 14716, "answer": "東京"}
+{"name": "r256-vision-8k", "try": 0, "before": 933, "ok": true, "load": 8.4, "after": 14716, "answer": "東京"}
+{"name": "r256-vision-24k", "try": 1, "before": 933, "ok": true, "load": 8.3, "after": 14716, "answer": "東京"}
+{"name": "r256-vision-16k", "try": 1, "before": 933, "ok": true, "load": 8.4, "after": 14721, "answer": "東京"}
+{"name": "r256-vision-8k", "try": 1, "before": 933, "ok": true, "load": 8.3, "after": 14716, "answer": "東京"}
+{"name": "r256-vision-24k", "try": 2, "before": 933, "ok": true, "load": 8.3, "after": 14716, "answer": "東京"}
+{"name": "r256-vision-16k", "try": 2, "before": 933, "ok": true, "load": 8.3, "after": 14716, "answer": "東京"}
+{"name": "r256-vision-8k", "try": 2, "before": 933, "ok": true, "load": 8.3, "after": 14716, "answer": "東京"}
+{"name": "r256-text-64k", "try": 0, "before": 774, "ok": false, "why": "needs 1727 MiB, 1708 MiB available"}
+{"name": "r256-text-80k", "try": 0, "before": 773, "ok": false, "why": "needs 1838 MiB, 1708 MiB available"}
+{"name": "r256-text-96k", "try": 0, "before": 773, "ok": false, "why": "needs 1948 MiB, 1708 MiB available"}
+{"name": "r256-text-64k", "try": 1, "before": 774, "ok": false, "why": "needs 1727 MiB, 1708 MiB available"}
+{"name": "r256-text-80k", "try": 1, "before": 768, "ok": false, "why": "needs 1838 MiB, 1708 MiB available"}
+{"name": "r256-text-96k", "try": 1, "before": 768, "ok": false, "why": "needs 1948 MiB, 1708 MiB available"}
+{"name": "r256-text-64k", "try": 2, "before": 768, "ok": false, "why": "needs 1727 MiB, 1708 MiB available"}
+{"name": "r256-text-80k", "try": 2, "before": 768, "ok": false, "why": "needs 1838 MiB, 1704 MiB available"}
+{"name": "r256-text-96k", "try": 2, "before": 768, "ok": false, "why": "needs 1948 MiB, 1704 MiB available"}

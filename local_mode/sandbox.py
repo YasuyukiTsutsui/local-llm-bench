@@ -77,7 +77,7 @@ def prepare_home(home, inside, conf, guide):
     state.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
     (home / "settings.json").write_text(json.dumps({
         "language": "japanese", "skipWebFetchPreflight": True, "skipDangerousModePermissionPrompt": True, "disableAutoMode": "disable",
-        "permissions": {"defaultMode": "bypassPermissions", "deny": ["WebSearch", *conf.get("hide_tools", [])]},
+        "permissions": {"defaultMode": "bypassPermissions", "deny": ["WebSearch", *conf.get("hide_tools", []), *conf.get("deny", [])]},
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     (home / "CLAUDE.md").write_text(guide, encoding="utf-8")
 
@@ -121,7 +121,7 @@ def run_args(p, conf, port, env, argv, tty=True, home=None, name=None, keep=None
     return [*args, "-w", inside, conf["image"], *argv]
 
 
-_opened = set()      # この hub で一度開いたフォルダ
+_opened = set()      # この hub で一度開いた、フォルダごとの設定
 
 
 def command(cwd, conf, port, env, guide, resume=None, restored=False):
@@ -137,9 +137,9 @@ def command(cwd, conf, port, env, guide, resume=None, restored=False):
     if resume and re.fullmatch(r"[a-f0-9-]{8,64}", resume) and any(home.glob(f"projects/*/{resume}.jsonl")):
         argv += ["--resume", resume]
     # 中の会話の番号はアプリに伝わらない。復元したタブは直近の会話を続ける。同じフォルダの2つ目は、同じ会話の取り合いになるので新しく始める
-    elif restored and key not in _opened and any(home.glob("projects/*/*.jsonl")):
+    elif restored and home not in _opened and any(home.glob("projects/*/*.jsonl")):
         argv += ["--continue"]
-    _opened.add(key)
+    _opened.add(home)
     env = {**env, "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}", "CLAUDE_CONFIG_DIR": "/claude", "CLAUDE_CODE_PLUGIN_DIRS": "/cat"}
     box = f"{LABEL}-{uuid.uuid4().hex[:12]}"
     return {"file": "docker.exe" if os.name == "nt" else "docker", "args": run_args(p, conf, port, env, argv, name=box), "box": box}

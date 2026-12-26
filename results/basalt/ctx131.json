@@ -1,0 +1,15 @@
+{
+ "stage": "ctx131",
+ "engine": "basalt",
+ "vram_before": 898,
+ "start_fails": [
+  "needs 2193 MiB, 1914 MiB available",
+  "needs 2193 MiB, 1877 MiB available",
+  "needs 2193 MiB, 1855 MiB available",
+  "needs 2193 MiB, 1851 MiB available",
+  "needs 2193 MiB, 1791 MiB available"
+ ],
+ "rows": [],
+ "error": "RuntimeError: 5回とも起動しない: needs 2193 MiB, 1791 MiB available",
+ "vram_peak": 10911
+}

@@ -1,0 +1,41 @@
+{
+ "stage": "long",
+ "engine": "strata",
+ "rep": 2,
+ "time": "2026-12-26 05:38:39",
+ "vram_before": 917,
+ "start_fails": [],
+ "rows": [
+  {
+   "ttft_s": 14.78039870003704,
+   "total_s": 18.883797899994534,
+   "tokens": 250,
+   "tps": 60.6813979986591,
+   "prompt": 38287,
+   "reused": 138,
+   "read": 38149,
+   "finish": "stop",
+   "answer": "302-42114\n\nこの資料は、Claude Terminal上でローカルLLM「chips-iq3m」を直接使う仕組みを説明したものです。Claude CodeのCLIを土台に、実行先を手元のStrataへ切り替えることで、クラウドを使わずに会話・作業を進められます。Dockerによるサンドボックスでファイルや設定を隔離し、安全に試せます。音声入力にはWhisperを用い、文字起こし後にローカルLLMが整形します。また、専用ブラウザを内蔵し、AIがWebを操作して調べることも可能です。",
+   "step": "初回",
+   "seed": 302,
+   "ok": true
+  },
+  {
+   "ttft_s": 0.24360019998857751,
+   "total_s": 2.931113099970389,
+   "tokens": 221,
+   "tps": 81.86007218848657,
+   "prompt": 38570,
+   "reused": 38395,
+   "read": 175,
+   "finish": "stop",
+   "answer": "302-42114\n\n- Claude Terminalのタブで、ローカルの `chips-iq3m` に直接指示できる仕組みであり、中身はClaude CodeのCLI、接続先は手元のStrataになっている。\n- 文脈は48Kで、Dockerのサンドボックスに閉じ込められ、確認なしで作業を進められる。\n- 入力欄が空のときにSpaceで録音を開始し、もう一度Spaceで送信する。音声はWhisperが文字にし、ローカルLLMが整形して送る。\n- サンドボックス内の専用ブラウザ（Chromium）をAI自身が操作でき、普段のChromeやログイン情報は使わない。\n- 設定・履歴は `F:/llm/claude-local` に分け、クラウド認証情報はローカルタブへ渡さない。",
+   "step": "続き",
+   "seed": 302,
+   "ok": true
+  }
+ ],
+ "others": null,
+ "load_s": 13.58744430000661,
+ "vram_peak": 15814
+}

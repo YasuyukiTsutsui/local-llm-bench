@@ -1,6 +1,8 @@
 """モデルなしで確かめられる部分。 python local_mode/test_hub.py"""
 import io
 import json
+import os
+import sys
 import tempfile
 import time
 import unittest
@@ -94,6 +96,80 @@ class Window(unittest.TestCase):
         self.assertEqual(hub.claude_window(conf) - 8000 - hub.COMPACT_RESERVE, 35000)
         self.assertEqual(hub.claude_window({**conf, "compact_at": 99999}) - 8000 - hub.COMPACT_RESERVE, 45152)   # 本当の上限は超えない
         self.assertEqual(hub.claude_window({"ctx": 65536, "max_output": 8000}), 65536)
+
+
+class Engines(unittest.TestCase):
+    """本物のモデルの代わりに、小さなプロセスを使う。"""
+
+    def make(self, code, tries=1):
+        out = io.StringIO()
+        h, self.runs = hub.Hub(out), []
+        h.warm_ear = lambda: None
+
+        def start():
+            self.runs.append(h.llm.mode)
+            h.llm.launch(None, [sys.executable, "-c", code], {}, tries)
+        h.llm.start, h.llm.live = start, lambda cfg: None
+        self.addCleanup(h.llm.stop)
+        return h, lambda: [m for m in map(json.loads, out.getvalue().splitlines()) if m.get("event") == "state"]
+
+    def until(self, ok):
+        for _ in range(200):
+            if ok():
+                return
+            time.sleep(0.05)
+        self.fail("時間切れ")
+
+    def setUp(self):
+        was, hub.LOG = hub.LOG, Path(tempfile.mkdtemp()) / "log.txt"
+        self.addCleanup(lambda: setattr(hub, "LOG", was))
+
+    def test_each_engine_has_its_own_port_and_unknown_ones_are_refused(self):
+        (a, x), (b, y) = hub.settings(), hub.settings("basalt")
+        self.assertNotEqual(a.base_url, b.base_url)
+        self.assertEqual((y["engine"], x["engine"]), ("basalt", "strata"))
+        self.assertIn("Read(//**/*.png)", y["deny"])
+        self.assertNotIn("deny", x)
+        for bad in ("rm", "sandbox", "env"):
+            with self.assertRaises(ValueError):
+                hub.settings(bad)
+
+    def test_basalt_gets_no_secrets_and_no_way_out(self):
+        cfg, conf = hub.settings("basalt")
+        os.environ["ANTHROPIC_API_KEY"] = "x"
+        self.addCleanup(os.environ.pop, "ANTHROPIC_API_KEY")
+        cmd, extra = hub.basalt_command(cfg, conf)
+        self.assertEqual(cmd[cmd.index("--host") + 1], "127.0.0.1")
+        self.assertNotIn("ANTHROPIC_API_KEY", extra["env"])
+        self.assertEqual(extra["env"]["HTTPS_PROXY"], "http://127.0.0.1:9")
+
+    def test_another_engine_takes_over_and_the_same_one_is_kept(self):
+        h, _ = self.make("import time; time.sleep(60)")
+        h.wake({})
+        first = h.llm.proc
+        h.wake({})
+        self.assertIs(h.llm.proc, first)
+        h.wake({"mode": "basalt"})
+        self.assertIsNotNone(first.poll())      # 先のモデルは止まっている
+        self.assertIsNone(h.llm.proc.poll())
+        self.assertEqual((self.runs, h.llm.state), ([None, "basalt"], "loading"))
+        time.sleep(0.3)
+        self.assertEqual(h.llm.state, "loading")     # 止めた側の後始末が、新しい側の状態を消さない
+
+    def test_a_tight_gpu_is_tried_again_then_explained(self):
+        h, states = self.make("print('error: basalt did not load: needs 1617 MiB, 1560 MiB available')", tries=3)
+        h.wake({"mode": "basalt"})
+        self.until(lambda: h.llm.state == "off")
+        self.assertEqual(sum(s["llm"] == "loading" for s in states()), 4)     # 最初の知らせと、3回の起動
+        self.assertIn("VRAM が足りず", states()[-1]["error"])
+        self.assertEqual(states()[-1]["mode"], "basalt")
+
+    def test_other_failures_are_not_repeated(self):
+        h, states = self.make("raise SystemExit(3)", tries=3)
+        h.wake({"mode": "basalt"})
+        self.until(lambda: h.llm.state == "off")
+        self.assertEqual(sum(s["llm"] == "loading" for s in states()), 2)
+        self.assertIn("code 3", states()[-1]["error"])
 
 
 class Sandbox(unittest.TestCase):

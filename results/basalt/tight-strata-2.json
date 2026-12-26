@@ -1,0 +1,41 @@
+{
+ "stage": "tight",
+ "engine": "strata",
+ "rep": 2,
+ "time": "2026-12-26 06:02:15",
+ "vram_before": 740,
+ "start_fails": [],
+ "rows": [
+  {
+   "ttft_s": 18.274459000036586,
+   "total_s": 25.958379000017885,
+   "tokens": 217,
+   "tps": 28.110651854850868,
+   "prompt": 38287,
+   "reused": 138,
+   "read": 38149,
+   "finish": "stop",
+   "answer": "402-42814\n\nこれは、Claude Terminal のタブからローカルLLM「chips-iq3m」に直接指示できる仕組みの解説資料です。Claude Code の CLI を中核とし、文脈は 48K。Docker のサンドボックスで隔離され、確認なしで実行できるため安全です。音声入力は Whisper で文字化し、ブラウザ操作も専用 Chromium で行えます。",
+   "step": "初回",
+   "seed": 402,
+   "ok": true
+  },
+  {
+   "ttft_s": 0.5065762000158429,
+   "total_s": 11.494565700006206,
+   "tokens": 380,
+   "tps": 34.49220624030742,
+   "prompt": 38537,
+   "reused": 38503,
+   "read": 34,
+   "finish": "stop",
+   "answer": "42814\n\n- Claude Terminal のタブから、ローカルの `chips-iq3m` に直接指示できる仕組みで、中身は Claude Code の CLI、文脈は 48K である。\n- タブは Docker のサンドボックスに閉じ込められ、確認なしで進むため、開いたフォルダ以外やログイン情報に影響しにくい。\n- 音声入力は Whisper が文字化し、ローカル LLM が言い直し・聞き間違いを直してから送る。Space で録音開始・送信、Esc で取り消し。\n- ブラウザ操作は専用 Chromium を自分で開き、普段の Chrome やログイン情報を使わない。別窓で人が代われる。\n- 設定・履歴は `F:/llm/claude-local` に分離し、クラウド認証情報は渡さない。GPU は最後のタブを閉じると空き、15分使わないと自動で空く。",
+   "step": "続き",
+   "seed": 402,
+   "ok": true
+  }
+ ],
+ "others": 1093,
+ "load_s": 14.07501410000259,
+ "vram_peak": 15855
+}

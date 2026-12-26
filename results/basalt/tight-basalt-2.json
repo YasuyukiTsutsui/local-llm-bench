@@ -1,0 +1,18 @@
+{
+ "stage": "tight",
+ "engine": "basalt",
+ "rep": 2,
+ "time": "2026-12-26 06:03:14",
+ "vram_before": 739,
+ "start_fails": [
+  "needs 1617 MiB, 1458 MiB available",
+  "needs 1617 MiB, 1492 MiB available",
+  "needs 1617 MiB, 1458 MiB available",
+  "needs 1617 MiB, 1492 MiB available",
+  "needs 1617 MiB, 1433 MiB available"
+ ],
+ "rows": [],
+ "others": 1089,
+ "error": "RuntimeError: 5回とも起動しない: needs 1617 MiB, 1433 MiB available",
+ "vram_peak": 14047
+}

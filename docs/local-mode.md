@@ -10,6 +10,19 @@ Claude Terminal のタブで、ローカルの `chips-iq3m`(非検閲版)に直�
    ストリームデックの「話す」ボタンは Space を送るだけなので、作りの上ではそのまま使える(実機では未確認)。
 3. 最後のローカルのタブを閉じると GPU が空く。開いたままでも、15分使わないと空く。
 
+### 速いタブ(Basalt)
+
+「＋」のメニューの「ローカル LLM・高速(画像なし)」で開く。文章とコードの出力が、普段のタブ(Strata)の約2倍速い。モデルは通常版(非検閲版ではない)。
+
+- **GPU に載るのは片方だけ。** 違うほうのタブで送信すると、自動で載せ替える(Basalt へ約10秒、Strata へ約20秒)。文字を打っただけでは切り替わらない。
+- もう片方が答えている途中なら、切らずに待つ。終わると自動で切り替わり、待っていた質問に答える。待ちが数分を超えると Claude Code 側があきらめるので、そのときは送り直す。
+- **ほかのアプリが VRAM を約1,100 MiB 使っていると起動しない。** 5回まで試し、だめなら知らせる。Chrome や Discord などを減らして、もう一度送る。
+- 使わずに15分たって VRAM が空いたあと、混んでいて読み込み直せないと `API Error: 503 … MiB available` と出る。VRAM を空けて送り直せば戻る。
+- 画像と PDF は読ませない設定にしてある。拡張子のない画像だけは防げず、開くとその会話はエラー(400)が続く。`/clear` か新しいタブでやり直す。
+- 会話の履歴は、普段のタブと別(`F:/llm/claude-sandbox-basalt`)。
+
+普段の Strata のタブも、画像は読めない(送ってもエラーにはならず、画像だけ省かれる)。
+
 ### ブラウザを使わせる
 
 「〇〇のページを開いて△△を調べて」のように頼むと、サンドボックスの中の専用ブラウザ(Chromium)を自分で操作する。普段の Chrome やログイン情報は使わない。
@@ -34,6 +47,8 @@ Claude Terminal のタブで、ローカルの `chips-iq3m`(非検閲版)に直�
 | 固有名詞と、よくある聞き間違い | `local_mode/words.txt` |
 | ローカル LLM への普段の指示 | `local_mode/guide.md` |
 | 最初の画面の猫(絵と色) | `local_mode/cat/hooks/register.tsx` |
+| 速いタブの設定 | `config.toml` の `[local_mode.basalt]`、指示は `local_mode/guide_basalt.md` |
+| 「＋」メニューの項目と、タブの印 | `~/.claude-terminal/local-mode.json` の `modes`(`id` `menu` `badge`)。消すと速いタブだけなくなる |
 | 使う Python と hub の場所 | `~/.claude-terminal/local-mode.json`(消すとローカルモードごと無効) |
 
 ## 安全のための決まり
@@ -110,5 +125,7 @@ F:/llm/whisper/venv/Scripts/python.exe local_mode/test_hub.py            # 数�
 F:/llm/whisper/venv/Scripts/python.exe local_mode/test_live.py <音声>     # 実際のモデルで。約20秒
 node tests/e2e/localMode.js <python> <hub.py> <wav> <画像の保存先>          # アプリごと。約2分半(claude-terminal 側で実行)
 node tests/e2e/localBrowser.js <python> <hub.py> <画像の保存先>              # AI がブラウザを開く→人が代わる→AI が続ける(claude-terminal 側で実行)
+F:/llm/whisper/venv/Scripts/python.exe -X utf8 local_mode/test_swap.py    # 載せ替えと、速いタブでの作業。約2分
+node tests/e2e/localModeSwap.js <python> <hub.py> <画像の保存先>             # 同じことをアプリごと。約2分半(claude-terminal 側で実行)
 node tests/e2e/localModeKeys.js                                          # スペースと Esc だけ。GPU 不要、約40秒
 ```

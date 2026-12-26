@@ -6,7 +6,9 @@ Claude Terminal が子プロセスとして起動し、標準入出力で1行1�
   受け取る: {"id": 1, "cmd": "session"}
   返す:     {"id": 1, "ok": true, ...}   途中の知らせは {"event": "state", "llm": "ready", ...}
 
-命令は session / wake / status / transcribe / stop の5つ。設定は config.toml の [local_mode]。
+命令は session / wake / status / transcribe / browser / browser_type / stop。設定は config.toml の [local_mode]。
+session と wake の mode は、タブが使うエンジン("basalt" など)。なければ config.toml の engine。
+VRAM に2つは載らないので、違うエンジンのタブを使い始めると、動いているほうを止めて載せ替える。
 """
 import base64
 import io
@@ -26,18 +28,29 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import sandbox  # noqa: E402
+from agent import base_env  # noqa: E402
 from config import Config  # noqa: E402
 from serve import command  # noqa: E402
 
 LOG = ROOT / "results" / "local-mode-server.log"
 
 
-def settings():
+ENGINES = ("strata", "llama", "basalt")
+
+
+def settings(mode=None):
     """毎回読み直す。config.toml を書き換えたら、次の操作から効く。"""
     cfg = Config()
     conf = cfg.raw["local_mode"]
+    engine = mode or conf.get("engine", "llama")
+    if engine not in ENGINES or (mode and mode not in conf):
+        raise ValueError(f"config.toml に [local_mode.{engine}] がありません")
     # [local_mode.strata] のような表は、そのエンジンを選んだときだけ上書きとして効く
-    return cfg, {**conf, **conf.get(conf.get("engine", "llama"), {})}
+    conf = {**conf, **conf.get(engine, {}), "engine": engine}
+    if conf.get("port"):      # エンジンごとに窓口を分け、止まったタブに別のモデルが答えないようにする
+        cfg.server["port"] = conf["port"]
+        cfg.base_url = f"http://{cfg.server['host']}:{conf['port']}"
+    return cfg, conf
 
 
 # Claude Code は「文脈 - 最大出力 - この予備」を超えると会話を要約する(2.1.357 で実測)。予備は設定では減らせない
@@ -101,16 +114,32 @@ def strata_command(cfg, m, conf):
     return cmd, {"cwd": root, "env": env}
 
 
+def basalt_command(cfg, conf):
+    """Basalt の起動のしかた。鍵などの環境変数は渡さず、外への通信は行き止まりの中継先に向ける。"""
+    app, pack, home = Path(conf["root"]), Path(conf["pack"]), Path(conf["work_dir"])
+    exe = app / "bin/basalt.exe"
+    missing = [str(p) for p in (exe, app / ".venv/Scripts/python.exe", pack) if not p.exists()]
+    if missing:
+        raise RuntimeError("Basalt のファイルがありません: " + ", ".join(missing))
+    d = cfg.raw["defaults"]
+    cmd = [str(exe), "serve", str(pack), "--alias", conf["model"], "--host", cfg.server["host"], "--port", str(cfg.server["port"]), "--gpu", "0",
+           "--kv", conf["kv"], "--max-context", str(conf["ctx"]), "--spec", "16", "--vram-reserve-mib", str(conf["vram_reserve"]),
+           "--reasoning-effort", conf["reasoning_effort"], "--temperature", str(d["temperature"]), "--top-p", str(d["top_p"]), "--top-k", str(d["top_k"]),
+           "--idle-unload", str(conf["idle_minutes"] * 60)]
+    return cmd, {"cwd": app, "env": {**base_env(home, "http://127.0.0.1:9"), "PYTHONUTF8": "1"}}
+
+
 class Llm:
-    """llama-server を1つだけ持つ。使わない時間が続くと、llama-server が自分で VRAM を空ける。"""
+    """モデルのサーバーを1つだけ持つ。使わない時間が続くと、サーバーが自分で VRAM を空ける。"""
 
     def __init__(self, tell):
         self.tell, self.proc, self.state, self.error = tell, None, "off", None
+        self.mode, self.engine = None, None      # いま載せているのは、どのタブのエンジンか
         self.lock = threading.Lock()
 
     def set(self, state, error=None):
         self.state, self.error = state, error
-        self.tell(event="state", llm=state, error=error)
+        self.tell(event="state", llm=state, error=error, mode=self.mode)
 
     def live(self, cfg):
         """動いているモデルの名前。なければ None。"""
@@ -127,53 +156,69 @@ class Llm:
 
     def start(self):
         """起動を始めて、すぐ戻る。準備ができたら ready を知らせる。"""
-        cfg, conf = settings()
+        cfg, conf = settings(self.mode)
         with self.lock:
             if self.proc and self.proc.poll() is None:
                 return
-            m = cfg.model(conf["model"])
-            missing = [str(p) for *_, p in m.files if not p.exists()]
-            if missing:
-                raise RuntimeError("モデルのファイルがありません: " + ", ".join(missing))
+            m = None
+            if conf["engine"] != "basalt":      # Basalt のモデルは専用の形なので、[models] には載せていない
+                m = cfg.model(conf["model"])
+                missing = [str(p) for *_, p in m.files if not p.exists()]
+                if missing:
+                    raise RuntimeError("モデルのファイルがありません: " + ", ".join(missing))
             live = self.live(cfg)
-            if live == m.name:     # 前回の残りや、別の窓で起動したもの
+            if live == conf["model"]:     # 前回の残りや、別の窓で起動したもの
                 return self.set("ready")
             if live is not None:
                 raise RuntimeError(f"別のモデル({live or '読み込み中'})が動いています。終了してから、もう一度開いてください")
-            m.settings.update({k: conf[k] for k in ("ctx", "reasoning_effort", "mmproj_gpu") if k in conf})
-            if conf.get("engine") == "strata":
+            if m:
+                m.settings.update({k: conf[k] for k in ("ctx", "reasoning_effort", "mmproj_gpu") if k in conf})
+            if conf["engine"] == "basalt":
+                cmd, extra = basalt_command(cfg, conf)
+            elif conf["engine"] == "strata":
                 cmd, extra = strata_command(cfg, m, conf)
             else:
                 cmd, extra = command(cfg, m) + ["--sleep-idle-seconds", str(conf["idle_minutes"] * 60),
                                                 *map(str, conf.get("server_args", []))], {}
-            LOG.parent.mkdir(exist_ok=True)
-            with LOG.open("wb") as f:
-                self.proc = subprocess.Popen(cmd, **extra, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
-                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            self.set("loading")
-            threading.Thread(target=self.wait, args=(cfg, self.proc), daemon=True).start()
+            self.launch(cfg, cmd, extra, conf.get("start_tries", 1))
 
-    def wait(self, cfg, proc):
+    def launch(self, cfg, cmd, extra, tries):
+        LOG.parent.mkdir(exist_ok=True)
+        with LOG.open("wb") as f:
+            self.proc = subprocess.Popen(cmd, **extra, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.set("loading")
+        threading.Thread(target=self.wait, args=(cfg, self.proc, lambda: self.launch(cfg, cmd, extra, tries - 1), tries), daemon=True).start()
+
+    def wait(self, cfg, proc, again, tries):
         while proc.poll() is None:
             if self.live(cfg):
                 self.set("ready")
                 break
             time.sleep(0.5)
         code = proc.wait()
-        if self.proc is proc:
+        with self.lock:
+            if self.proc is not proc:      # 自分で止めたか、別のエンジンに載せ替えた
+                return
             self.proc = None
-            self.set("off", None if self.state == "off" else f"モデルが止まりました(code {code})。記録: {LOG}")
+            # Basalt は、Windows が割り当てる VRAM の枠のぶれで起動しないことがある(docs/basalt-result.md)。続けて試すと通ることが多い
+            full = self.state == "loading" and re.search(r"did not load: .*MiB available", LOG.read_text("utf-8", "replace"))
+            if full and tries > 1:
+                time.sleep(1)
+                return again()
+            self.set("off", "VRAM が足りず、モデルを読み込めませんでした。Chrome や Discord など GPU を使うアプリを減らして、もう一度話しかけてください" if full
+                     else f"モデルが止まりました(code {code})。記録: {LOG}")
 
     def stop(self):
         with self.lock:
-            proc, self.state = self.proc, "off"
+            proc, self.proc, self.state = self.proc, None, "off"
             if proc and proc.poll() is None:
                 # Strata は本体が子プロセスなので、まとめて止める
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
                 proc.wait()
 
     def polish(self, raw, conf):
-        cfg, _ = settings()
+        cfg, _ = settings(self.mode)
         terms = "\n".join(r + (f"(聞き間違い: {'、'.join(w)})" if w else "") for r, w in words())
         body = {"model": conf["model"], "temperature": 0.2, "max_tokens": conf.get("polish_think", 200) + len(raw) * 2,
                 "chat_template_kwargs": {"enable_thinking": False}, **conf.get("polish_args", {}),
@@ -257,12 +302,13 @@ class Hub:
     def session(self, msg):
         """Claude Code をローカルのモデルにつなぐための環境変数を返す。モデルの準備は待たない。
         lazy(アプリの起動時に復元したタブ)なら、使い始めるまでモデルを読み込まない。"""
-        cfg, conf = settings()
+        mode = msg.get("mode")
+        cfg, conf = settings(mode)
         home = Path(conf["home_dir"])
         prepare_home(home, conf)
         carry_trust(home, msg.get("cwd"))
         if not msg.get("lazy"):
-            threading.Thread(target=self.wake_quietly, daemon=True).start()   # タブはすぐ開き、準備は裏で進める
+            threading.Thread(target=self.wake_quietly, args=(mode,), daemon=True).start()   # タブはすぐ開き、準備は裏で進める
         name = conf["model"]
         env = {"ANTHROPIC_BASE_URL": cfg.base_url, "ANTHROPIC_AUTH_TOKEN": "local", "ANTHROPIC_MODEL": name,
                **{f"ANTHROPIC_DEFAULT_{k}_MODEL": name for k in ("OPUS", "SONNET", "HAIKU", "FABLE")},
@@ -272,42 +318,48 @@ class Hub:
                "CLAUDE_CODE_PLUGIN_DIRS": str(Path(__file__).resolve().parent / "cat"),   # 最初の画面の猫
                **conf.get("env", {})}
         out = {"env": env, "model": name, "label": conf["label"], "llm": self.llm.state}
-        box = conf.get("sandbox", {})
+        box = {**conf.get("sandbox", {}), **conf.get("box", {})}
         if box.get("enabled") and msg.get("sandbox"):   # sandbox を知らない版のアプリには、これまでどおり確認つきで動かす
-            guide = "\n".join((HERE / f).read_text(encoding="utf-8") for f in ("guide.md", "guide_sandbox.md"))
+            guide = "\n".join((HERE / f).read_text(encoding="utf-8") for f in ("guide.md", "guide_sandbox.md", *conf.get("guides", [])))
             out["command"] = sandbox.command(msg.get("cwd"), {**conf, **box}, cfg.server["port"], env, guide, msg.get("resume"), bool(msg.get("lazy")))
         return out
 
-    def wake(self, _):
-        if self.llm.state == "off":
-            self.tell(event="state", llm="loading", error=None)
-            with self.waking:
+    def wake(self, msg):
+        mode = msg.get("mode")
+        engine = settings(mode)[1]["engine"]
+        with self.waking:
+            same = self.llm.engine == engine
+            self.llm.mode = mode
+            if not same or self.llm.state == "off":
+                self.llm.stop()      # 2つは載らない。載せ替えるときは、先に VRAM を空ける
+                self.llm.engine = engine
+                self.tell(event="state", llm="loading", error=None, mode=mode)
                 self.warm_ear()  # 先に載せる。llama-server は残った VRAM に合わせて配置を決める
                 try:
                     self.llm.start()
                 except (Exception, SystemExit):
                     self.llm.set("off")
                     raise
-        return {"llm": self.llm.state}
+        return {"llm": self.llm.state, "mode": mode}
 
-    def wake_quietly(self):
+    def wake_quietly(self, mode):
         try:
-            self.wake(None)
+            self.wake({"mode": mode})
         except (Exception, SystemExit) as e:
             self.llm.set("off", str(e))
 
     def warm_ear(self):
         try:
-            self.ear.load(settings()[1])
+            self.ear.load(settings(self.llm.mode)[1])
         except Exception as e:  # 声を使わない人の邪魔はしない。使うときに同じ理由を返す
             print("whisper:", e, file=sys.stderr, flush=True)
 
     def status(self, _):
-        conf = settings()[1]
+        conf = settings(self.llm.mode)[1]
         return {"llm": self.llm.state, "error": self.llm.error, "model": conf["model"], "label": conf["label"]}
 
     def transcribe(self, msg):
-        conf = settings()[1]
+        conf = settings(self.llm.mode)[1]
         t0 = time.perf_counter()
         raw = self.ear.hear(base64.b64decode(msg["audio"]), conf)
         t1 = time.perf_counter()
@@ -337,7 +389,7 @@ class Hub:
         self.close_boxes()
         self.llm.stop()
         self.ear.rest(-1)
-        self.tell(event="state", llm="off", error=None)
+        self.tell(event="state", llm="off", error=None, mode=self.llm.mode)
         return {}
 
     def close_boxes(self):

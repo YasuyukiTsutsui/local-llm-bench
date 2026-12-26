@@ -53,6 +53,7 @@ python scripts/check.py           # 文章1問+画像1枚の動作確認と計�
 Claude Code との連携の計画と実測は `docs/claude-local-plan.md`、株価予測エージェントの計画は `docs/stock-agent-plan.md`。
 
 Claude Terminal のローカル LLM モード(音声入力つき)は `local_mode/`。使い方と変え方は `docs/local-mode.md`。
+速いタブ(Basalt、画像なし)は `[local_mode.basalt]`。GPU には片方だけ載り、送信すると載せ替わる。検証結果は `docs/basalt-result.md`、測り直しは `python bench/basalt.py`。
 タブはコンテナの中で確認なしで動く(`local_mode/sandbox.py`)。`sandbox.py` か `local_mode/sandbox/` を変えたら `python local_mode/sandbox.py check` を通す。
 
 中のブラウザ操作(Playwright CLI)の仕様と成績は `docs/browser-plan.md`、測り直しは `python bench/browser_tasks.py`(続きから再開)。

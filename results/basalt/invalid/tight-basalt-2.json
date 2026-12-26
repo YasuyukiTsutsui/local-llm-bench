@@ -1,0 +1,11 @@
+{
+ "stage": "tight",
+ "engine": "basalt",
+ "rep": 2,
+ "time": "2026-12-26 05:41:08",
+ "vram_before": 923,
+ "start_fails": [],
+ "rows": [],
+ "error": "RuntimeError: ほかのアプリだけで 923 MiB 使っていて、1100 MiB の状態を作れない",
+ "vram_peak": 923
+}

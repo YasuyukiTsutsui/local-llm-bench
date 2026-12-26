@@ -1,0 +1,57 @@
+{
+ "stage": "speed",
+ "engine": "basalt",
+ "rep": 1,
+ "time": "2026-12-26 05:27:19",
+ "vram_before": 967,
+ "start_fails": [],
+ "rows": [
+  {
+   "case": "文章",
+   "rep": 1,
+   "tokens": 1082,
+   "ttft_s": 0.28146040003048256,
+   "total_s": 9.01688120001927,
+   "tps": 123.74904709815324,
+   "finish": "stop",
+   "answer": "日本の四季は、それぞれ異なる表情を持ち、旅行の楽しみを大きく広げてくれます。\n\n春は、桜をはじめ、菜の花、芝桜、八重桜と、花が次々と咲き誇る季節です。京都の嵐山や東京の千鳥ヶ淵、北海道の富良野では、満開の景色を楽しめます。気温も穏やかで、ウォーキングやサイクリング、グルメツアーに最適です。花見をしながら地酒や郷土料理を味わい、穏やかな日本の美しさを感じることができます。\n\n夏は、青い海と祭りの賑わいが魅力です。沖縄や宮古島の透明な海、北海道の避暑地で爽やかな時間を過ごせます。各地で花火大会や盆踊り、夏祭りが開催され、日本の熱いエネルギーを体感できます。浴衣を着て夜店を巡るのも楽しい思い出になります。暑い日でも、冷たいそばやかき氷で涼をとりながら、夏ならではの体験を楽しんでください。\n\n秋は、紅葉や収穫の季節で、食と景色の両方が楽しめます。京都、奈良、箱根、富士五湖など、山々に紅葉が広がり、写真映えする絶景が続きます。実りの秋には、りんごやブドウ、柿、きのこなど、新鮮な旬の味覚が各地で味わえます。涼しい空気の中で紅葉狩りや温泉旅行を楽しみ、穏やかで豊かな日本の秋を堪能してください。\n\n冬は、雪景色と温泉の季節です。北海道や東北では、粉雪に覆われた絶景やスキー、スノーボードが楽しめます。城崎温泉や別府などの温泉地では、雪見風呂に浸かりながらゆったりと過ごせます。京都や奈良では、雪化粧をした神社仏閣が幻想的に見え、静かで神秘的な雰囲気を味わえます。冬の日本は、寒さの中にも温もりを感じる特別な旅先です。",
+   "ok": true
+  },
+  {
+   "case": "コード生成",
+   "rep": 1,
+   "tokens": 224,
+   "ttft_s": 0.2859794999822043,
+   "total_s": 1.2053000999731012,
+   "tps": 242.5704373449351,
+   "finish": "stop",
+   "answer": "```python\ndef merge_intervals(intervals):\n    if not intervals:\n        return []\n\n    sorted_intervals = sorted(\n        ([start, end] for start, end in intervals),\n        key=lambda x: (x[0], x[1]),\n    )\n\n    merged = [sorted_intervals[0]]\n\n    for start, end in sorted_intervals[1:]:\n        if start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n\n    return merged\n```",
+   "ok": true
+  },
+  {
+   "case": "コード編集",
+   "rep": 1,
+   "tokens": 337,
+   "ttft_s": 0.2907093000249006,
+   "total_s": 0.8876202999963425,
+   "tps": 562.897986493925,
+   "finish": "stop",
+   "answer": "```python\nclass Customer:\n    def __init__(self, row):\n        self.name = row['name']\n        self.email = row['email']\n        self.phone = row['phone']\n        self.city = row['city']\n        self.country = row['country']\n        self.plan = row['plan']\n        self.status = row['status']\n        self.note = row['note']\n\n    def get_name(self):\n        value = self.name\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_email(self):\n        value = self.email\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_phone_number(self):\n        value = self.phone\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_city(self):\n        value = self.city\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_country(self):\n        value = self.country\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_plan(self):\n        value = self.plan\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_status(self):\n        value = self.status\n        if value is None:\n            return ''\n        return str(value).strip()\n\n    def get_note(self):\n        value = self.note\n        if value is None:\n            return ''\n        return str(value).strip()\n```",
+   "ok": true
+  },
+  {
+   "case": "構造化出力",
+   "rep": 1,
+   "tokens": 519,
+   "ttft_s": 0.27631929999915883,
+   "total_s": 1.2279407000169158,
+   "tps": 544.334122782794,
+   "finish": "stop",
+   "answer": "```json\n[\n  {\"id\": 1, \"square\": 1, \"even\": false},\n  {\"id\": 2, \"square\": 4, \"even\": true},\n  {\"id\": 3, \"square\": 9, \"even\": false},\n  {\"id\": 4, \"square\": 16, \"even\": true},\n  {\"id\": 5, \"square\": 25, \"even\": false},\n  {\"id\": 6, \"square\": 36, \"even\": true},\n  {\"id\": 7, \"square\": 49, \"even\": false},\n  {\"id\": 8, \"square\": 64, \"even\": true},\n  {\"id\": 9, \"square\": 81, \"even\": false},\n  {\"id\": 10, \"square\": 100, \"even\": true},\n  {\"id\": 11, \"square\": 121, \"even\": false},\n  {\"id\": 12, \"square\": 144, \"even\": true},\n  {\"id\": 13, \"square\": 169, \"even\": false},\n  {\"id\": 14, \"square\": 196, \"even\": true},\n  {\"id\": 15, \"square\": 225, \"even\": false},\n  {\"id\": 16, \"square\": 256, \"even\": true},\n  {\"id\": 17, \"square\": 289, \"even\": false},\n  {\"id\": 18, \"square\": 324, \"even\": true},\n  {\"id\": 19, \"square\": 361, \"even\": false},\n  {\"id\": 20, \"square\": 400, \"even\": true}\n]\n```",
+   "ok": true
+  }
+ ],
+ "others": null,
+ "load_s": 7.243075999955181,
+ "vram_peak": 14690
+}

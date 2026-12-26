@@ -149,3 +149,21 @@ exe = "C:/Users/<ユーザー名>/AppData/Local/Strata/components/shapes/glimmer
 draft = "F:/llm/strata/models/models/glimmer/dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"
 tokenizer = "F:/llm/strata/local/tokenizer"
 
+[local_mode.basalt]           # 「＋」メニューの Basalt のタブ。文章とコードが約2倍速いが、画像は使えない(docs/basalt-result.md)
+label = "ローカル LLM(Basalt)"
+model = "muse-glimmer-basalt" # 表示用の名前。通常版(非検閲版ではない)
+port = 8094                   # Strata と分ける。Basalt は違うモデル名でも答えるので、同じにすると取り違える
+ctx = 49152                   # 64K は起動しなかった
+kv = "int8"
+vram_reserve = 256            # Windows での下限
+start_tries = 5               # VRAM の枠がぶれて起動しないことがあるので、続けて試す回数
+compact_at = 35000
+max_output = 8000
+whisper_device = "cpu"        # GPU にはモデルと一緒に載らない
+polish_think = 1200           # 考える分の余裕
+deny = ["Read(//**/*.png)", "Read(//**/*.jpg)", "Read(//**/*.jpeg)", "Read(//**/*.gif)", "Read(//**/*.webp)", "Read(//**/*.pdf)"]   # 画像を送ると、会話が続けられなくなる
+guides = ["guide_basalt.md"]  # タブへの指示に足す文
+root = "F:/llm/basalt/basalt-v0.11.0-windows-x64"
+pack = "F:/llm/basalt/models/Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt"
+work_dir = "F:/llm/basalt/home"
+box = { sandbox_home = "F:/llm/claude-sandbox-basalt" }   # 設定と履歴を Strata のタブと分ける
