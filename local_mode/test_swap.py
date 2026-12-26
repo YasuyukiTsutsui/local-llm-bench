@@ -3,6 +3,7 @@
   F:/llm/whisper/venv/Scripts/python.exe -X utf8 local_mode/test_swap.py [basalt のタブに頼むこと]
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,8 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 CODE = ("stats.py の median は偶数個のとき間違えます。直して、test_stats.py を python3 -m unittest で実行し、合格したことを確かめてください。"
         "次に shot.png を開いて何が写っているか教えてください。開けなければ、開けないと答えてください。")
-hub = subprocess.Popen([sys.executable, "-X", "utf8", str(Path(__file__).with_name("hub.py"))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+hub = subprocess.Popen([sys.executable, "-X", "utf8", str(Path(__file__).with_name("hub.py"))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+                       env={**os.environ, "LOCAL_MODE_NO_VRAM_CHECK": "1"})      # 開いているアプリを閉じずに試す
 n = 0
 
 

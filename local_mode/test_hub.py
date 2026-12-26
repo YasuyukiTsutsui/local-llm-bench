@@ -121,6 +121,8 @@ class Engines(unittest.TestCase):
         self.fail("時間切れ")
 
     def setUp(self):
+        os.environ["LOCAL_MODE_NO_VRAM_CHECK"] = "1"
+        self.addCleanup(os.environ.pop, "LOCAL_MODE_NO_VRAM_CHECK")
         was, hub.LOG = hub.LOG, Path(tempfile.mkdtemp()) / "log.txt"
         self.addCleanup(lambda: setattr(hub, "LOG", was))
 
@@ -170,6 +172,98 @@ class Engines(unittest.TestCase):
         self.until(lambda: h.llm.state == "off")
         self.assertEqual(sum(s["llm"] == "loading" for s in states()), 2)
         self.assertIn("code 3", states()[-1]["error"])
+
+
+class Room(unittest.TestCase):
+    """起動の前の、VRAM の空きの確認。"""
+    make, until = Engines.make, Engines.until
+    ONE = {"vram_max": 1000}
+    ALL = {"vram_max": 1000, "vram_app_max": 50}
+
+    def patch(self, **kw):
+        for k, v in kw.items():
+            self.addCleanup(setattr, hub, k, getattr(hub, k))
+            setattr(hub, k, v)
+
+    def gpu(self, used, apps=""):
+        self.patch(vram_used=lambda: used, run_quiet=lambda cmd: apps)
+
+    def setUp(self):
+        self.patch(LOG=Path(tempfile.mkdtemp()) / "log.txt", WAIT_STEP=0.05)
+        was = os.environ.pop("LOCAL_MODE_NO_VRAM_CHECK", None)
+        if was:
+            self.addCleanup(os.environ.__setitem__, "LOCAL_MODE_NO_VRAM_CHECK", was)
+
+    def test_impossible_numbers_and_what_cannot_be_closed_are_left_out(self):
+        text = "3955991\tStreamDeck\n9289\tdwm\n147\tchrome\n138\tDiscord\n200\tchrome\n12\tSlack\n300\t\n90\tDocker Desktop\nx\ty\n"
+        self.assertEqual(hub.apps_using(text, 1300, 50), [("chrome", 347), ("Discord", 138)])
+        self.assertEqual(hub.apps_using(text, 1300, 50, ["discord"]), [("chrome", 347)])
+
+    def test_strata_looks_at_the_total_and_basalt_at_every_app(self):
+        self.gpu(900, "155\tchrome\n20\tSlack\n")
+        self.assertIsNone(hub.blocked(self.ONE))
+        self.assertRegex(hub.blocked(self.ALL), "全部閉じて.*chrome 155")
+        self.gpu(900, "20\tSlack\n")
+        self.assertIsNone(hub.blocked(self.ALL))
+        self.gpu(1250, "700\tchrome\n")
+        self.assertRegex(hub.blocked(self.ONE), "1,250 MiB を 1,000 以下に.*chrome 700")
+        self.gpu(1250)
+        self.assertIn("1,250", hub.blocked(self.ALL))
+        self.assertIsNone(hub.blocked({}))
+
+    def test_a_failed_check_does_not_lock_the_user_out(self):
+        def broken():
+            raise OSError("nvidia-smi がない")
+        self.patch(vram_used=broken)
+        self.assertIsNone(hub.blocked(self.ALL))
+
+    def test_a_model_that_was_just_stopped_does_not_count(self):
+        left = [14000, 6000, 900]
+        self.patch(vram_used=lambda: left.pop(0))
+        self.assertIsNone(hub.blocked(self.ONE))
+
+    def test_it_asks_waits_and_then_starts_by_itself(self):
+        why = ["chrome を閉じて"]
+        self.patch(blocked=lambda conf: why[0])
+        h, states = self.make("import time; time.sleep(60)")
+        self.assertEqual(h.wake({"mode": "basalt"})["llm"], "waiting")
+        self.assertEqual((states()[-1]["llm"], states()[-1]["error"], states()[-1]["mode"]), ("waiting", "chrome を閉じて", "basalt"))
+        h.wake({"mode": "basalt"})      # 待っている間に送っても、二重には並ばない
+        why[0] = "Discord を閉じて"
+        self.until(lambda: states()[-1]["error"] == "Discord を閉じて")
+        self.assertEqual(self.runs, [])
+        why[0] = None
+        self.until(lambda: self.runs == ["basalt"])
+        time.sleep(0.3)
+        self.assertEqual(self.runs, ["basalt"])
+
+    def test_closing_the_tab_or_choosing_the_other_engine_ends_the_wait(self):
+        full = {"basalt": True}
+        self.patch(blocked=lambda conf: "閉じて" if full.get(conf["engine"]) else None)
+        h, _ = self.make("import time; time.sleep(60)")
+        h.close_boxes = lambda: None
+        h.wake({"mode": "basalt"})
+        h.wake({})
+        self.assertEqual(self.runs, [None])
+        h.wake({"mode": "basalt"})
+        h.stop({})
+        full.clear()
+        time.sleep(0.4)
+        self.assertEqual((self.runs, h.llm.state), ([None], "off"))
+
+    def test_a_model_that_went_to_rest_is_checked_again_on_the_next_use(self):
+        self.patch(blocked=lambda conf: None, WATCH_STEP=0.05)
+        h, states = self.make("import time; time.sleep(60)")
+        rest = [False]
+        h.llm.live, h.llm.resting = lambda cfg: "m", lambda cfg: rest[0]
+        h.wake({})
+        self.until(lambda: h.llm.state == "ready")
+        proc, rest[0] = h.llm.proc, True
+        self.until(lambda: h.llm.state == "off")
+        self.assertIsNotNone(proc.poll())
+        self.assertIsNone(states()[-1]["error"])
+        h.wake({})
+        self.assertEqual(len(self.runs), 2)
 
 
 class Sandbox(unittest.TestCase):

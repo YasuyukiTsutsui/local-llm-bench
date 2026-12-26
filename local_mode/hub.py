@@ -12,6 +12,7 @@ VRAM に2つは載らないので、違うエンジンのタブを使い始め�
 """
 import base64
 import io
+import contextlib
 import json
 import os
 import re
@@ -129,6 +130,65 @@ def basalt_command(cfg, conf):
     return cmd, {"cwd": app, "env": {**base_env(home, "http://127.0.0.1:9"), "PYTHONUTF8": "1"}}
 
 
+def run_quiet(cmd):
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=8,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+
+
+def vram_used():
+    return int(run_quiet(["nvidia-smi", "-i", "0", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]))
+
+
+# アプリ別の使用量。nvidia-smi は Windows では答えられないので、タスクマネージャーと同じ数字を読む
+PER_APP = r"""[Console]::OutputEncoding = [Text.Encoding]::UTF8
+(Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples | ForEach-Object {
+  if ($_.InstanceName -match 'pid_(\d+)_') { "$([math]::Round($_.CookedValue / 1MB))`t$((Get-Process -Id $matches[1] -ErrorAction SilentlyContinue).ProcessName)" } }"""
+# 閉じられないもの: Windows の画面の部品、このタブのアプリ、サンドボックスに要る Docker
+NOT_CLOSABLE = {"", "dwm", "csrss", "explorer", "searchhost", "shellhost", "shellexperiencehost", "startmenuexperiencehost", "textinputhost",
+                "applicationframehost", "lockapp", "claude terminal", "docker desktop"}
+WATCH_STEP = 5     # 秒。載せたモデルが休んでいないかを見る間隔
+WAIT_STEP = 2      # 秒。空くのを待つ間、調べ直す間隔
+
+
+def apps_using(text, used, least, ignore=()):
+    """[(アプリ名, MiB)] を多い順に。ありえない大きさの数字が混ざることがあるので、全体の使用量を超えるものは捨てる。"""
+    sums, skip = {}, NOT_CLOSABLE | {x.lower() for x in ignore}
+    for line in text.splitlines():
+        mib, _, name = line.partition("\t")
+        name = name.strip()
+        if mib.isdigit() and int(mib) <= used and name.lower() not in skip:
+            sums[name] = sums.get(name, 0) + int(mib)
+    return [(k, v) for k, v in sorted(sums.items(), key=lambda x: -x[1]) if v >= least]
+
+
+def blocked(conf):
+    """モデルを載せる前に、ほかのアプリの VRAM を見る。始めてよければ None、まだなら閉じるよう頼む文。
+
+    vram_max は合計の上限、vram_app_max はアプリごとの上限(Basalt だけ。使っているアプリを全部閉じてもらう)。
+    """
+    limit, each = conf.get("vram_max"), conf.get("vram_app_max")
+    if not limit or os.environ.get("LOCAL_MODE_NO_VRAM_CHECK"):
+        return None
+    try:
+        for _ in range(8):      # 止めたばかりのモデルの分は、空くまで少しかかる
+            used = vram_used()
+            if used <= limit:
+                break
+            time.sleep(0.25)
+        if used <= limit and not each:
+            return None
+        apps = apps_using(run_quiet(["powershell", "-NoProfile", "-NonInteractive", "-Command", PER_APP]), used, each or 50, conf.get("vram_ignore", []))
+    except (OSError, ValueError, subprocess.SubprocessError) as e:      # 調べられなくても、モデルは使えるようにする
+        print("vram:", e, file=sys.stderr, flush=True)
+        return None
+    if used <= limit and not apps:
+        return None
+    names = "、".join(f"{k} {v}" for k, v in apps[:5]) + (f" ほか{len(apps) - 5}個" if len(apps) > 5 else "")
+    if each and apps:
+        return f"GPU を使うアプリを全部閉じてください: {names}(MiB)。閉じると自動で始めます"
+    return f"GPU を使うアプリを閉じてください: 合計 {used:,} MiB を {limit:,} 以下に" + (f"({names})" if apps else "") + "。空くと自動で始めます"
+
+
 class Llm:
     """モデルのサーバーを1つだけ持つ。使わない時間が続くと、サーバーが自分で VRAM を空ける。"""
 
@@ -153,6 +213,14 @@ class Llm:
             return ""          # 読み込み中
         except (OSError, KeyError, IndexError, ValueError):
             return None
+
+    def resting(self, cfg):
+        """エンジンが VRAM を空けて休んでいるか。"""
+        try:
+            with urllib.request.urlopen(cfg.base_url + "/v1/models", timeout=5) as r:
+                return json.load(r)["data"][0].get("status", {}).get("value") == "unloaded"
+        except (OSError, KeyError, IndexError, ValueError, AttributeError):
+            return False
 
     def start(self):
         """起動を始めて、すぐ戻る。準備ができたら ready を知らせる。"""
@@ -196,6 +264,16 @@ class Llm:
                 self.set("ready")
                 break
             time.sleep(0.5)
+        while proc.poll() is None:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(WATCH_STEP)
+            if self.state == "ready" and self.proc is proc and self.resting(cfg):
+                # 使われずに VRAM を空けた。エンジンに読み込み直させず、次に使うとき、VRAM の確認からやり直す
+                with self.lock:
+                    if self.proc is proc:
+                        self.kill()
+                        self.set("off")
+                return
         code = proc.wait()
         with self.lock:
             if self.proc is not proc:      # 自分で止めたか、別のエンジンに載せ替えた
@@ -211,11 +289,16 @@ class Llm:
 
     def stop(self):
         with self.lock:
-            proc, self.proc, self.state = self.proc, None, "off"
-            if proc and proc.poll() is None:
-                # Strata は本体が子プロセスなので、まとめて止める
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
-                proc.wait()
+            self.state = "off"
+            self.kill()
+
+    def kill(self):
+        """lock を持って呼ぶ。"""
+        proc, self.proc = self.proc, None
+        if proc and proc.poll() is None:
+            # Strata は本体が子プロセスなので、まとめて止める
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            proc.wait()
 
     def polish(self, raw, conf):
         cfg, _ = settings(self.mode)
@@ -293,6 +376,7 @@ class Hub:
     def __init__(self, out):
         self.out, self.out_lock = out, threading.Lock()
         self.llm, self.ear, self.waking = Llm(self.tell), Ear(), threading.Lock()
+        self.turn = 0      # 新しい起動や停止のたびに増える。古い順番待ちは、これを見てやめる
 
     def tell(self, **msg):
         with self.out_lock:
@@ -325,22 +409,52 @@ class Hub:
         return out
 
     def wake(self, msg):
+        """モデルを載せる。ほかのアプリが VRAM を使っていれば、空くのを待ってから始める(返事は待たせない)。"""
         mode = msg.get("mode")
         engine = settings(mode)[1]["engine"]
         with self.waking:
-            same = self.llm.engine == engine
-            self.llm.mode = mode
-            if not same or self.llm.state == "off":
+            if self.llm.engine != engine or self.llm.state == "off":
+                self.turn += 1
+                turn = self.turn
                 self.llm.stop()      # 2つは載らない。載せ替えるときは、先に VRAM を空ける
-                self.llm.engine = engine
+                self.llm.mode, self.llm.engine = mode, engine
                 self.tell(event="state", llm="loading", error=None, mode=mode)
-                self.warm_ear()  # 先に載せる。llama-server は残った VRAM に合わせて配置を決める
-                try:
-                    self.llm.start()
-                except (Exception, SystemExit):
-                    self.llm.set("off")
-                    raise
+                why = blocked(settings(mode)[1])
+                if turn != self.turn:      # 調べている間に、タブが閉じられた
+                    pass
+                elif why:
+                    self.llm.set("waiting", why)
+                    threading.Thread(target=self.wait_for_room, args=(turn, mode, why), daemon=True).start()
+                else:
+                    self.load()
         return {"llm": self.llm.state, "mode": mode}
+
+    def load(self):
+        self.warm_ear()  # 先に載せる。llama-server は残った VRAM に合わせて配置を決める
+        try:
+            self.llm.start()
+        except (Exception, SystemExit):
+            self.llm.set("off")
+            raise
+
+    def wait_for_room(self, turn, mode, said):
+        """アプリが閉じられるのを待つ。続けて2回空いていたら始める。"""
+        free = 0
+        while True:
+            time.sleep(WAIT_STEP)
+            try:
+                why = blocked(settings(mode)[1]) if turn == self.turn else None
+                with self.waking:
+                    if turn != self.turn:
+                        return
+                    free = 0 if why else free + 1
+                    if free >= 2:
+                        return self.load()
+                    if why and why != said:
+                        said = why
+                        self.llm.set("waiting", why)
+            except (Exception, SystemExit) as e:
+                return self.llm.set("off", str(e))
 
     def wake_quietly(self, mode):
         try:
@@ -386,6 +500,7 @@ class Hub:
         return {}
 
     def stop(self, _):
+        self.turn += 1
         self.close_boxes()
         self.llm.stop()
         self.ear.rest(-1)
@@ -424,6 +539,7 @@ class Hub:
                         continue
                     threading.Thread(target=self.handle, args=(msg,), daemon=True).start()
         finally:
+            self.turn += 1
             self.llm.stop()
             self.close_boxes()
 

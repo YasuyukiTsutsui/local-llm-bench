@@ -138,6 +138,7 @@ CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS = "1"
 
 [local_mode.strata]
 ctx = 49152                   # 64K では VRAM が足りず、大きく遅くなった(docs/local-mode.md)
+vram_max = 1000               # ほかのアプリの VRAM の合計(MiB)がこれを超えていたら、閉じるよう頼み、空くまで待ってから読み込む。消すと確認しない
 kv = "q8_0"                   # 文脈の記憶を圧縮して、32K と同じ VRAM で 48K を使う。"auto" に戻すなら ctx も 32768 に
 compact_at = 35000            # 会話がこの長さになったら要約する。残りは、道具の結果と答えのための余白
 max_output = 8000
@@ -155,6 +156,9 @@ model = "muse-glimmer-basalt" # 表示用の名前。通常版(非検閲版で�
 port = 8094                   # Strata と分ける。Basalt は違うモデル名でも答えるので、同じにすると取り違える
 ctx = 49152                   # 64K は起動しなかった
 kv = "int8"
+vram_app_max = 50             # これ(MiB)以上使うアプリが1つでもあれば、全部閉じられるまで待つ
+vram_ignore = []              # 閉じなくてよいアプリの名前。例: ["Discord"]
+vram_max = 1000               # ほかのアプリの VRAM の合計(MiB)がこれを超えていたら、閉じるよう頼み、空くまで待ってから読み込む。消すと確認しない
 vram_reserve = 256            # Windows での下限
 start_tries = 5               # VRAM の枠がぶれて起動しないことがあるので、続けて試す回数
 compact_at = 35000
