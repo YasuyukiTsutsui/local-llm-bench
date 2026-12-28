@@ -1,0 +1,5 @@
+[
+  {"id": "O-1", "customer": "佐藤", "rank": "gold", "items": [{"sku": "A01", "quantity": 6}, {"sku": "B01", "quantity": 1}]},
+  {"id": "O-2", "customer": "鈴木", "rank": "silver", "coupons": ["SUMMER"], "items": [{"sku": "A02", "quantity": 1}]},
+  {"id": "O-3", "customer": "高橋", "rank": "gold", "items": [{"sku": "A01", "quantity": 1}, {"sku": "C01", "quantity": 1}]}
+]

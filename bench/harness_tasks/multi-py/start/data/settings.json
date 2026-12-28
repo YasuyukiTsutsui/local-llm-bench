@@ -1,0 +1,5 @@
+{
+  "max_discount": 30,
+  "rank_discounts": { "none": [], "silver": [3], "gold": [7] },
+  "coupons": { "SUMMER": 10, "WELCOME": 5, "STAFF": 25 }
+}

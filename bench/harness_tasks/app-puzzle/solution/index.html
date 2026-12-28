@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja"><meta charset="utf-8"><title>合体パズル</title>
+<style>#board{display:grid;grid-template-columns:repeat(4,60px);gap:4px}.cell{height:60px;background:#ddd;text-align:center;line-height:60px}.cell[data-value="-1"]{background:#555}</style>
+<body>
+<p>点数 <span id="score"></span> 最高 <span id="best"></span> 手数 <span id="moves"></span> <span id="status"></span></p>
+<div id="board"></div>
+<p><button id="left">←</button><button id="right">→</button><button id="up">↑</button><button id="down">↓</button><button id="undo">やり直し</button><button id="new">新しいゲーム</button></p>
+<script>
+const $ = id => document.getElementById(id);
+let S = null;
+const cells = [];
+for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+  const d = document.createElement('div'); d.className = 'cell'; d.dataset.row = r; d.dataset.col = c; $('board').append(d); cells.push(d);
+}
+const copy = b => b.map(r => r.slice());
+function line(dir, i) {
+  const a = [0, 1, 2, 3];
+  if (dir === 'left') return a.map(k => [i, k]);
+  if (dir === 'right') return a.map(k => [i, 3 - k]);
+  if (dir === 'up') return a.map(k => [k, i]);
+  return a.map(k => [3 - k, i]);
+}
+function slide(board, dir) {
+  const b = copy(board); let gain = 0, merges = 0;
+  for (let i = 0; i < 4; i++) {
+    const pos = line(dir, i);
+    let seg = [];
+    const flush = () => {
+      const v = seg.map(([r, c]) => b[r][c]).filter(x => x), out = [];
+      for (let k = 0; k < v.length; k++) {
+        if (v[k] === v[k + 1]) { out.push(v[k] * 2); gain += v[k] * 2; merges++; k++; } else out.push(v[k]);
+      }
+      seg.forEach(([r, c], k) => { b[r][c] = out[k] || 0; });
+      seg = [];
+    };
+    for (const [r, c] of pos) { if (b[r][c] === -1) flush(); else seg.push([r, c]); }
+    flush();
+  }
+  return { board: b, gain: merges >= 2 ? gain * 2 : gain, changed: JSON.stringify(b) !== JSON.stringify(board) };
+}
+function spawn(b) {
+  const empty = [];
+  b.forEach((row, r) => row.forEach((v, c) => { if (v === 0) empty.push([r, c]); }));
+  if (!empty.length) return;
+  const [r, c] = empty[Math.floor(Math.random() * empty.length)];
+  b[r][c] = Math.random() < 0.9 ? 2 : 4;
+}
+const save = () => localStorage.setItem('gattai', JSON.stringify(S));
+function render() {
+  cells.forEach((d, i) => { const v = S.board[i >> 2][i % 4]; d.dataset.value = v; d.textContent = v > 0 ? v : ''; });
+  $('score').textContent = S.score; $('best').textContent = S.best; $('moves').textContent = S.moves;
+  const stuck = ['left', 'right', 'up', 'down'].every(d => !slide(S.board, d).changed);
+  $('status').textContent = stuck ? 'ゲームオーバー' : S.board.flat().some(v => v >= 2048) ? 'クリア' : '';
+  $('undo').disabled = !S.prev;
+}
+function move(dir) {
+  const r = slide(S.board, dir);
+  if (!r.changed) return;
+  S.prev = { board: S.board, score: S.score, moves: S.moves };
+  spawn(r.board);
+  S.board = r.board; S.score += r.gain; S.moves++; S.best = Math.max(S.best, S.score);
+  save(); render();
+}
+function start(board, score) {
+  S = { board, score, moves: 0, prev: null, best: Math.max(S ? S.best : 0, score) };
+  save(); render();
+}
+function fresh() { const b = Array.from({ length: 4 }, () => [0, 0, 0, 0]); spawn(b); spawn(b); start(b, 0); }
+window.game = { load: (board, score = 0) => start(copy(board), score) };
+for (const d of ['left', 'right', 'up', 'down']) $(d).onclick = () => move(d);
+addEventListener('keydown', e => { const m = /^Arrow(Left|Right|Up|Down)$/.exec(e.key); if (m) { e.preventDefault(); move(m[1].toLowerCase()); } });
+$('undo').onclick = () => { if (!S.prev) return; Object.assign(S, S.prev); S.prev = null; save(); render(); };
+$('new').onclick = fresh;
+try { const x = JSON.parse(localStorage.getItem('gattai')); if (x && x.board) S = x; } catch {}
+if (S) render(); else fresh();
+</script>
+</body></html>

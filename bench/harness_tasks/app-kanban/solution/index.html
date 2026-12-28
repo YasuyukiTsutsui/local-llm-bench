@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ja"><meta charset="utf-8"><title>タスク板</title>
+<body>
+<p><input type="text" id="title"><input type="text" id="tag"><button id="add">追加</button>
+<input type="text" id="filter" placeholder="絞り込み"><button id="undo">取り消し</button><button id="redo">やり直し</button></p>
+<p><label>作業中の上限<input id="limit-doing"></label><label>確認中の上限<input id="limit-review"></label><button id="save-limits">保存</button></p>
+<p id="error"></p><div id="board"></div><button id="clear-done">完了を消す</button>
+<script>
+const COLS = ['todo', 'doing', 'review', 'done'];
+const NAMES = ['未着手', '作業中', '確認中', '完了'];
+const $ = id => document.getElementById(id);
+let S = { cols: { todo: [], doing: [], review: [], done: [] }, limits: { doing: 2, review: 3 }, undo: [], redo: [], next: 1 };
+try { const x = JSON.parse(localStorage.getItem('kanban')); if (x && x.cols) S = x; } catch {}
+COLS.forEach((c, i) => $('board').insertAdjacentHTML('beforeend', `<h3>${NAMES[i]} <span id="count-${c}"></span></h3><ul id="col-${c}" data-col="${c}"></ul>`));
+const save = () => localStorage.setItem('kanban', JSON.stringify(S));
+const snap = () => JSON.stringify({ cols: S.cols, limits: S.limits });
+const remember = () => { S.undo.push(snap()); S.redo = []; };
+const match = c => { const q = $('filter').value.toLowerCase(); return c.title.toLowerCase().includes(q) || c.tag.toLowerCase().includes(q); };
+const neighbor = (col, i, step) => { for (let j = i + step; j >= 0 && j < S.cols[col].length; j += step) if (match(S.cols[col][j])) return j; return -1; };
+const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+function render() {
+  COLS.forEach((c, k) => {
+    const ul = $('col-' + c), lim = S.limits[c];
+    ul.textContent = '';
+    S.cols[c].forEach((card, i) => {
+      const li = document.createElement('li'); li.dataset.id = card.id;
+      const add = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; li.append(e, ' '); return e; };
+      add('span', 'title', card.title); add('span', 'tag', card.tag);
+      if (c === 'done') add('span', 'done-date', card.doneDate);
+      add('button', 'left', '←').disabled = k === 0;
+      add('button', 'right', '→').disabled = k === 3;
+      add('button', 'up', '↑').disabled = neighbor(c, i, -1) < 0;
+      add('button', 'down', '↓').disabled = neighbor(c, i, 1) < 0;
+      add('button', 'delete', '削除');
+      li.hidden = !match(card);
+      ul.append(li);
+    });
+    const n = S.cols[c].length;
+    $('count-' + c).textContent = lim ? `${n}/${lim}` : String(n);
+    ul.dataset.over = String(!!lim && n > lim);
+  });
+  $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length; $('clear-done').disabled = !S.cols.done.length;
+}
+const fill = () => { for (const c of ['doing', 'review']) $('limit-' + c).value = S.limits[c] ?? ''; };
+const done = () => { $('error').textContent = ''; save(); render(); };
+const fail = m => { $('error').textContent = m; };
+$('add').onclick = () => {
+  const title = $('title').value.trim();
+  if (!title) return fail('タイトルを入れてください');
+  remember(); S.cols.todo.push({ id: S.next++, title, tag: $('tag').value.trim() });
+  $('title').value = $('tag').value = ''; done();
+};
+$('board').onclick = e => {
+  const li = e.target.closest('li'); if (!li || e.target.tagName !== 'BUTTON') return;
+  const col = li.parentElement.dataset.col, list = S.cols[col], i = list.findIndex(c => c.id === +li.dataset.id), act = e.target.className;
+  if (act === 'left' || act === 'right') {
+    const to = COLS[COLS.indexOf(col) + (act === 'left' ? -1 : 1)];
+    if (S.limits[to] && S.cols[to].length >= S.limits[to]) return fail('上限です');
+    remember();
+    const [card] = list.splice(i, 1);
+    delete card.doneDate;
+    if (to === 'done') card.doneDate = today();
+    S.cols[to].push(card);
+  } else if (act === 'up' || act === 'down') {
+    const j = neighbor(col, i, act === 'up' ? -1 : 1); if (j < 0) return;
+    remember(); [list[i], list[j]] = [list[j], list[i]];
+  } else { remember(); list.splice(i, 1); }
+  done();
+};
+$('clear-done').onclick = () => { remember(); S.cols.done = []; done(); };
+$('save-limits').onclick = () => {
+  const v = {};
+  for (const c of ['doing', 'review']) {
+    const s = $('limit-' + c).value.trim();
+    if (s !== '' && !(/^\d+$/.test(s) && +s >= 1)) return fail('上限は1以上の整数です');
+    v[c] = s === '' ? null : +s;
+  }
+  remember(); S.limits = v; fill(); done();
+};
+const travel = (from, to) => { if (!S[from].length) return; S[to].push(snap()); Object.assign(S, JSON.parse(S[from].pop())); fill(); done(); };
+$('undo').onclick = () => travel('undo', 'redo');
+$('redo').onclick = () => travel('redo', 'undo');
+$('filter').oninput = render;
+fill(); render();
+</script>
+</body></html>

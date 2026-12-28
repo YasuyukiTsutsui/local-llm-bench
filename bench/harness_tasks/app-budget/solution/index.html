@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ja"><meta charset="utf-8"><title>家計簿</title>
+<body>
+<input type="month" id="month">
+<p><input type="date" id="date"><select id="category"></select><input type="text" id="amount"><input type="text" id="memo">
+<button id="add">追加</button><button id="cancel-edit" hidden>やめる</button><button id="undo">取り消し</button></p>
+<p id="error"></p>
+<ul id="entries"></ul>
+<div id="budgets"></div><button id="save-budget">予算を保存</button>
+<label><input type="checkbox" id="carry">繰り越し</label>
+<div id="sums"></div><p>合計 <span id="total"></span></p>
+<script>
+const CATS = { food: '食費', daily: '日用品', transport: '交通', fun: '娯楽' };
+const $ = id => document.getElementById(id);
+const fresh = () => ({ entries: [], budgets: {}, carry: false, history: [], next: 1 });
+let S = fresh();
+try { const x = JSON.parse(localStorage.getItem('kakeibo')); if (x && Array.isArray(x.entries) && Array.isArray(x.history)) S = x; } catch {}
+let editing = null;
+const save = () => localStorage.setItem('kakeibo', JSON.stringify(S));
+const yen = n => n.toLocaleString('en-US') + '円';
+for (const [k, v] of Object.entries(CATS)) {
+  $('category').add(new Option(v, k));
+  $('budgets').insertAdjacentHTML('beforeend', `<label>${v}<input type="text" id="budget-${k}"></label>`);
+  $('sums').insertAdjacentHTML('beforeend', `<div id="sum-${k}">${v} 上限<span class="limit"></span> 支出<span class="spent"></span> 残り<span class="remain"></span></div>`);
+}
+const now = new Date(), p = n => String(n).padStart(2, '0');
+$('date').value = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+$('month').value = $('date').value.slice(0, 7);
+const limitOf = (m, k) => {
+  const ms = Object.keys(S.budgets).filter(x => x <= m).sort();
+  return ms.length ? S.budgets[ms.at(-1)][k] : null;
+};
+const spent = (m, k) => S.entries.filter(e => e.date.slice(0, 7) === m && e.cat === k).reduce((a, e) => a + e.amount, 0);
+const nextMonth = m => { let [y, mo] = m.split('-').map(Number); mo++; if (mo > 12) { mo = 1; y++; } return `${y}-${p(mo)}`; };
+function available(month, k) {
+  const lim = limitOf(month, k);
+  if (lim === null) return null;
+  if (!S.carry) return lim;
+  const first = Object.keys(S.budgets).sort()[0];
+  let carry = 0;
+  for (let m = first; m < month; m = nextMonth(m)) {
+    const l = limitOf(m, k);
+    carry = l === null ? 0 : Math.max(0, l + carry - spent(m, k));
+  }
+  return lim + carry;
+}
+function render(fillBudget = true) {
+  const m = $('month').value;
+  $('entries').textContent = '';
+  const list = S.entries.filter(e => e.date.slice(0, 7) === m).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  for (const e of list) {
+    const li = document.createElement('li'); li.dataset.id = e.id;
+    for (const [c, t] of [['date', e.date], ['cat', CATS[e.cat]], ['amount', yen(e.amount)], ['memo', e.memo]]) {
+      const s = document.createElement('span'); s.className = c; s.textContent = t; li.append(s, ' ');
+    }
+    li.insertAdjacentHTML('beforeend', '<button class="edit">編集</button><button class="delete">削除</button>');
+    $('entries').append(li);
+  }
+  for (const k in CATS) {
+    if (fillBudget) $('budget-' + k).value = limitOf(m, k) ?? '';
+    const av = available(m, k), sp = spent(m, k), box = $('sum-' + k);
+    box.querySelector('.limit').textContent = av === null ? 'なし' : yen(av);
+    box.querySelector('.spent').textContent = yen(sp);
+    box.querySelector('.remain').textContent = av === null ? 'なし' : yen(av - sp);
+    box.dataset.over = String(av !== null && sp > av);
+  }
+  $('total').textContent = yen(list.reduce((a, e) => a + e.amount, 0));
+  $('carry').checked = S.carry;
+  $('undo').disabled = !S.history.length;
+  $('cancel-edit').hidden = editing === null;
+}
+const remember = () => { S.history.push(JSON.stringify({ entries: S.entries, budgets: S.budgets })); if (S.history.length > 20) S.history.shift(); };
+const stopEdit = () => { editing = null; $('amount').value = ''; $('memo').value = ''; };
+const done = () => { $('error').textContent = ''; save(); render(); };
+$('add').onclick = () => {
+  const a = $('amount').value, date = $('date').value;
+  if (!date || !/^\d+$/.test(a) || +a < 1 || +a > 10000000) { $('error').textContent = '日付と金額を確かめてください'; return; }
+  remember();
+  const data = { date, cat: $('category').value, amount: +a, memo: $('memo').value };
+  if (editing === null) S.entries.push({ id: S.next++, ...data });
+  else Object.assign(S.entries.find(e => e.id === editing), data);
+  stopEdit(); done();
+};
+$('cancel-edit').onclick = () => { stopEdit(); render(); };
+$('entries').onclick = ev => {
+  const li = ev.target.closest('li'); if (!li) return;
+  const e = S.entries.find(x => x.id === +li.dataset.id);
+  if (ev.target.className === 'edit') {
+    editing = e.id; $('date').value = e.date; $('category').value = e.cat; $('amount').value = e.amount; $('memo').value = e.memo; render();
+  } else if (ev.target.className === 'delete') {
+    remember(); S.entries = S.entries.filter(x => x !== e); if (editing === e.id) stopEdit(); done();
+  }
+};
+$('save-budget').onclick = () => {
+  const v = {};
+  for (const k in CATS) {
+    const s = $('budget-' + k).value;
+    if (s !== '' && !/^\d+$/.test(s)) { $('error').textContent = '予算は0以上の整数です'; return; }
+    v[k] = s === '' ? null : +s;
+  }
+  remember(); S.budgets[$('month').value] = v; done();
+};
+$('undo').onclick = () => {
+  const h = S.history.pop(); if (!h) return;
+  Object.assign(S, JSON.parse(h)); if (editing !== null) stopEdit(); done();
+};
+$('carry').onchange = () => { S.carry = $('carry').checked; save(); render(false); };
+$('month').oninput = $('month').onchange = () => render();
+render();
+</script>
+</body></html>

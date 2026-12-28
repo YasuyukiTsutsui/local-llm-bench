@@ -1,0 +1,1 @@
+cache.py は、期限・容量・優先度つきのキャッシュです。README.md の決まりに合わない不具合がいくつもあり、足りない機能(`resize` `touch` `get_or_load` `stats` `on_evict`)もあります。README.md のとおりに直して仕上げてください。クラス名 `Cache` と、README.md にあるメソッドの名前・引数は変えないでください。標準ライブラリだけを使います。

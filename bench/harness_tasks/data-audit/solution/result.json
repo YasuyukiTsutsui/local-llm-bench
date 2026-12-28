@@ -1,0 +1,41 @@
+{
+  "total": 351640,
+  "by_employee": {
+    "E006": 43369,
+    "E005": 102650,
+    "E002": 60590,
+    "E004": 39920,
+    "E008": 42040,
+    "E001": 60391,
+    "E003": 880,
+    "E007": 1800
+  },
+  "by_department": {
+    "開発": 185939,
+    "営業": 121861,
+    "総務": 43840
+  },
+  "rejected": {
+    "X009": "unknown_employee",
+    "X011": "retired",
+    "X012": "retired",
+    "X015": "out_of_period",
+    "X016": "out_of_period",
+    "X017": "out_of_period",
+    "X018": "taxi_rule",
+    "X021": "taxi_rule",
+    "X023": "no_receipt",
+    "X026": "amount_mismatch",
+    "X030": "no_receipt",
+    "X031": "amount_mismatch",
+    "X036": "no_receipt",
+    "X034": "duplicate"
+  },
+  "capped": [
+    "X004",
+    "X005",
+    "X007",
+    "X008",
+    "X032"
+  ]
+}

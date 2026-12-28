@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>備品の在庫表</title>
+<style>
+  :root { --line: #d5d9e0; --low: #fff1d6; }
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 860px; padding: 16px; color: #222; }
+  h1 { font-size: 1.4rem; margin: 0 0 12px; }
+  h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+  form, .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  input, select, button, textarea { font: inherit; padding: 4px 8px; }
+  input[type=number] { width: 7em; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; }
+  td.qty, th.qty { text-align: right; }
+  tr.low { background: var(--low); }
+  #error { color: #b00020; min-height: 1.4em; margin: 4px 0; }
+  #empty { color: #667; }
+  textarea { width: 100%; box-sizing: border-box; height: 7em; }
+</style>
+</head>
+<body>
+<h1>備品の在庫表</h1>
+
+<form id="add-form">
+  <input id="name" placeholder="品名" autocomplete="off">
+  <select id="category">
+    <option value="文具">文具</option>
+    <option value="消耗品">消耗品</option>
+    <option value="機器">機器</option>
+  </select>
+  <input id="qty" type="number" placeholder="数量" value="1">
+  <input id="threshold" type="number" placeholder="発注点" value="0">
+  <button id="add" type="submit">追加</button>
+</form>
+<p id="error"></p>
+
+<div class="toolbar">
+  <input id="search" placeholder="品名で検索">
+  <select id="filter">
+    <option value="">すべての分類</option>
+    <option value="文具">文具</option>
+    <option value="消耗品">消耗品</option>
+    <option value="機器">機器</option>
+  </select>
+  <select id="sort">
+    <option value="added">登録順</option>
+    <option value="name">品名順</option>
+    <option value="qty">数量の少ない順</option>
+  </select>
+  <label><input type="checkbox" id="low-only"> 不足だけ</label>
+</div>
+
+<div class="toolbar">
+  <span id="picked-count"></span>
+  <input id="bulk-qty"><button id="bulk-in" type="button">まとめて入庫</button>
+  <select id="bulk-category"><option>文具</option><option>消耗品</option><option>機器</option></select><button id="bulk-move" type="button">まとめて分類変更</button>
+  <button id="bulk-delete" type="button">まとめて削除</button>
+</div>
+<table>
+  <thead>
+    <tr><th><input type="checkbox" id="pick-all"></th><th>品名</th><th>分類</th><th class="qty">数量</th><th class="qty">発注点</th><th>操作</th></tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+<p id="empty">表示する備品はありません。</p>
+<p>品目数 <span id="total-items">0</span> / 合計数量 <span id="total-qty">0</span> / 不足 <span id="total-low">0</span></p>
+
+<h2>入出庫の履歴</h2>
+<button id="history-csv" type="button">CSV</button>
+<textarea id="csv"></textarea>
+<ul id="history"></ul>
+<h2>書き出しと読み込み</h2>
+<div class="toolbar">
+  <button id="export" type="button">書き出し</button>
+  <button id="import" type="button">読み込み(置き換え)</button>
+</div>
+<textarea id="json" placeholder="ここに JSON"></textarea>
+
+<script>
+(() => {
+  const KEY = 'inventory-v1';
+  const CATEGORIES = ['文具', '消耗品', '機器'];
+  const $ = id => document.getElementById(id);
+
+  let items = load();
+  const picked = new Set();
+  const HKEY = 'inventory-history';
+  let history = [];
+  try { const h = JSON.parse(localStorage.getItem(HKEY)); if (Array.isArray(h)) history = h; } catch { /* 空にする */ }
+
+  function record(type, item, delta) {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    history.push({ date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, type, name: item.name, delta });
+    history = history.slice(-100);
+  }
+
+  function isValid(item) {
+    return item && typeof item.id === 'number' && typeof item.name === 'string' && item.name !== ''
+      && CATEGORIES.includes(item.category)
+      && Number.isInteger(item.qty) && item.qty >= 0
+      && Number.isInteger(item.threshold) && item.threshold >= 0;
+  }
+
+  function load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(KEY));
+      return Array.isArray(data) ? data.filter(isValid) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function save() {
+    localStorage.setItem(KEY, JSON.stringify(items));
+    localStorage.setItem(HKEY, JSON.stringify(history));
+  }
+
+  function isLow(item) {
+    return item.qty <= item.threshold;
+  }
+
+  function nextId() {
+    return items.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+  }
+
+  function showError(message) {
+    $('error').textContent = message;
+  }
+
+  function visibleItems() {
+    const word = $('search').value.trim().toLowerCase();
+    const category = $('filter').value;
+    const list = items.filter(item =>
+      item.name.toLowerCase().includes(word)
+      && (!category || item.category === category)
+      && (!$('low-only').checked || isLow(item)));
+    const order = $('sort').value;
+    if (order === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    if (order === 'qty') list.sort((a, b) => a.qty - b.qty || a.id - b.id);
+    return list;
+  }
+
+  function cell(row, text, className) {
+    const td = document.createElement('td');
+    td.textContent = text;
+    if (className) td.className = className;
+    row.append(td);
+    return td;
+  }
+
+  function button(parent, label, action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = action;
+    b.textContent = label;
+    parent.append(b, ' ');
+  }
+
+  function render() {
+    const body = $('rows');
+    body.textContent = '';
+    const list = visibleItems();
+    for (const item of list) {
+      const row = document.createElement('tr');
+      row.dataset.id = item.id;
+      if (isLow(item)) row.classList.add('low');
+      const pick = document.createElement('input');
+      pick.type = 'checkbox';
+      pick.className = 'pick';
+      pick.checked = picked.has(item.id);
+      cell(row, '').append(pick);
+      cell(row, item.name, 'name');
+      cell(row, item.category, 'category');
+      cell(row, item.qty, 'qty');
+      cell(row, item.threshold, 'qty threshold');
+      const actions = cell(row, '', 'actions');
+      button(actions, '+1', 'plus');
+      button(actions, '-1', 'minus');
+      button(actions, '削除', 'delete');
+      body.append(row);
+    }
+    $('pick-all').checked = list.length > 0 && list.every(i => picked.has(i.id));
+    $('picked-count').textContent = `${picked.size}件選択`;
+    $('history').textContent = '';
+    for (const h of [...history].reverse()) {
+      const li = document.createElement('li');
+      for (const k of ['date', 'type', 'name', 'delta']) {
+        const span = document.createElement('span');
+        span.className = 'h-' + k;
+        span.textContent = h[k];
+        li.append(span, ' ');
+      }
+      $('history').append(li);
+    }
+    $('empty').hidden = list.length > 0;
+    $('total-items').textContent = items.length;
+    $('total-qty').textContent = items.reduce((sum, item) => sum + item.qty, 0);
+    $('total-low').textContent = items.filter(isLow).length;
+  }
+
+  $('add-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const name = $('name').value.trim();
+    const qty = Number($('qty').value);
+    const threshold = Number($('threshold').value);
+    if (!name) return showError('品名を入れてください');
+    if (items.some(item => item.name === name)) return showError('同じ品名があります');
+    if ($('qty').value === '' || !Number.isInteger(qty) || qty < 0) return showError('数量は0以上の整数です');
+    if ($('threshold').value === '' || !Number.isInteger(threshold) || threshold < 0) return showError('発注点は0以上の整数です');
+    items.push({ id: nextId(), name, category: $('category').value, qty, threshold });
+    record('登録', items.at(-1), `+${qty}`);
+    $('name').value = '';
+    showError('');
+    save();
+    render();
+  });
+
+  $('rows').addEventListener('click', event => {
+    const row = event.target.closest('tr');
+    if (!row) return;
+    const item = items.find(i => i.id === Number(row.dataset.id));
+    const action = event.target.className;
+    if (action === 'plus') { item.qty += 1; record('入庫', item, '+1'); }
+    else if (action === 'minus') { if (item.qty > 0) { item.qty -= 1; record('出庫', item, '-1'); } }
+    else if (action === 'delete') remove(item);
+    else return;
+    showError('');
+    save();
+    render();
+  });
+
+  function remove(item) {
+    record('削除', item, `-${item.qty}`);
+    items = items.filter(i => i !== item);
+    picked.delete(item.id);
+  }
+
+  $('rows').addEventListener('change', event => {
+    if (event.target.className !== 'pick') return;
+    const id = Number(event.target.closest('tr').dataset.id);
+    if (event.target.checked) picked.add(id); else picked.delete(id);
+    render();
+  });
+  $('pick-all').addEventListener('change', () => {
+    const on = $('pick-all').checked;
+    for (const i of visibleItems()) { if (on) picked.add(i.id); else picked.delete(i.id); }
+    render();
+  });
+  function bulk(apply) {
+    const targets = items.filter(i => picked.has(i.id));
+    if (!targets.length) return showError('品目を選んでください');
+    targets.forEach(apply);
+    picked.clear();
+    showError('');
+    save();
+    render();
+  }
+  $('bulk-in').addEventListener('click', () => {
+    const text = $('bulk-qty').value.trim();
+    if (!/^\d+$/.test(text) || Number(text) < 1) return showError('数は1以上の整数です');
+    bulk(i => { i.qty += Number(text); record('入庫', i, `+${Number(text)}`); });
+  });
+  $('bulk-move').addEventListener('click', () => bulk(i => { i.category = $('bulk-category').value; }));
+  $('bulk-delete').addEventListener('click', () => bulk(remove));
+  $('history-csv').addEventListener('click', () => {
+    const q = v => /[",]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+    $('csv').value = ['date,type,name,delta', ...history.map(h => [h.date, h.type, h.name, h.delta].map(q).join(','))].join('\n');
+  });
+
+  for (const id of ['search', 'filter', 'sort', 'low-only']) {
+    $(id).addEventListener('input', render);
+  }
+
+  $('export').addEventListener('click', () => {
+    $('json').value = JSON.stringify(items, null, 2);
+    showError('');
+  });
+
+  $('import').addEventListener('click', () => {
+    let data;
+    try {
+      data = JSON.parse($('json').value);
+    } catch {
+      return showError('JSON として読めません');
+    }
+    if (!Array.isArray(data) || !data.every(isValid)) return showError('形式が違います');
+    if (new Set(data.map(i => i.id)).size !== data.length) return showError('id が重複しています');
+    items = data;
+    history = [];
+    picked.clear();
+    showError('');
+    save();
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
