@@ -109,7 +109,9 @@ hide_tools = ["Agent", "SendMessage", "ListAgents", "Workflow", "Monitor", "Sche
               "EnterWorktree", "ExitWorktree", "ReportFindings", "NotebookEdit"]
 share_hooks = ["claude-state-hook.cjs"]   # 普段の設定から写すフック(ストリームデックの Claude ボタンの表示用)
 # --- 音声入力 ---
-whisper = "F:/llm/whisper/large-v3-turbo"
+ear = "kanaria"               # "kanaria"(CPU で約0.1秒、VRAM は使わない)か "whisper"。Kanaria が動かないときは、自動で Whisper になる
+kanaria = "F:/llm/asr/kanaria"
+whisper = "F:/llm/whisper/large-v3-turbo"   # ここから whisper_beam までは、Whisper を使うときの設定
 whisper_device = "cuda"       # GPU で約0.3秒(VRAM 約1.1GB)。"cpu" なら約4秒
 whisper_threads = 8           # CPU で動かすときの数
 whisper_beam = 5
@@ -146,7 +148,7 @@ kv = "q8_0"                   # 文脈の記憶を圧縮して、32K と同じ V
 reasoning_effort = "medium"   # 上の "low" を Strata のタブだけ上書き。下の2つと組で変える(docs/harness-result.md。合格率 63%→85%、時間1.8倍)
 compact_at = 30000            # 会話がこの長さになったら要約する。残りは、道具の結果と答えのための余白
 max_output = 16000            # 8000 だと、medium が考える途中で打ち切られ、何も書かずに終わることがある
-whisper_device = "cpu"        # モデルで GPU がいっぱいになるため。文字にするまで約4秒
+whisper_device = "cpu"        # Whisper を使うとき。モデルで GPU がいっぱいになるため。文字にするまで約4秒
 polish_think = 1200           # Strata では「考えない」指定が効かないので、短く考える分の余裕
 root = "F:/llm/strata/data/terminal/current"
 work_dir = "F:/llm/strata/local"

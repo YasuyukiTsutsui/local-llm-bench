@@ -8,6 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
+import ear_kanaria
 import hub
 import sandbox
 
@@ -32,6 +33,51 @@ class Accept(unittest.TestCase):
 
     def test_same_number_written_differently(self):
         self.ok("8092にして", "８０９２にして。")
+        self.ok("明日の午後三時までに資料を五枚にまとめて", "明日の午後3時までに、資料を5枚にまとめて。")
+        self.ok("予算は12000円で", "予算は1万2,000円で。")
+        self.ok("もう一度、一番上から見て", "もう一度、一番上から見て。")
+
+    def test_changed_kanji_number_is_refused(self):
+        self.no("資料を五枚にまとめて", "資料を6枚にまとめて。")
+        self.no("資料を五枚にまとめて", "資料をまとめて。")
+        self.no("ポートを8091に変えて", "ポートを八千九十二に変えて。")
+        self.ok("一緒に確認して", "確認して。")            # 数ではない「一」が消えるのは構わない
+
+
+class Kanaria(unittest.TestCase):
+    def test_only_clear_numbers_become_digits(self):
+        for raw, want in {"八千九十一から八千九十五に": "8091から8095に", "一万二千円で二十五人": "12000円で25人", "二〇二六年十二月": "2026年12月", "二十分だけ": "20分だけ",
+                          "十枚": "十枚", "五十枚": "50枚"}.items():
+            self.assertEqual(ear_kanaria.write_digits(raw), want)
+        for same in ("もう一度", "一時的に", "二三日", "二三百人", "十分です", "万一", "八百屋", "一番", "千葉", "四六時中", "8091番"):
+            self.assertEqual(ear_kanaria.write_digits(same), same)
+
+    def test_long_talk_is_split_at_pauses(self):
+        s = 16000
+        got = ear_kanaria.split([{"start": 0, "end": 10 * s}, {"start": 11 * s, "end": 20 * s}, {"start": 21 * s, "end": 40 * s}, {"start": 41 * s, "end": 42 * s}])
+        self.assertEqual(got, [(0, 20 * s), (21 * s, 42 * s)])
+        self.assertEqual(ear_kanaria.split([]), [])
+        self.assertEqual(ear_kanaria.join(["まず", "", "次に。", "最後"]), "まず、次に。最後")
+
+    def ear(self, **conf):
+        """本物は読み込まず、どちらが選ばれるかだけを見る。"""
+        e = hub.Ear()
+        e.open = lambda conf, device, kind: setattr(e, "model", f"whisper-{device}")
+        e.load({"ear": "kanaria", "kanaria": "ない場所", "language": "ja", "whisper": "w", "whisper_device": "cpu", "whisper_threads": 8, **conf})
+        return e
+
+    def test_whisper_takes_over(self):
+        was = ear_kanaria.Kanaria
+        try:
+            self.assertEqual(self.ear().model, "whisper-cpu")               # Kanaria のファイルがない
+            ear_kanaria.Kanaria = lambda folder: "kanaria"
+            e = self.ear()
+            self.assertEqual((e.kanaria, e.model), ("kanaria", None))
+            self.assertEqual(self.ear(ear="whisper").model, "whisper-cpu")
+            self.assertEqual(self.ear(language="en").model, "whisper-cpu")     # Kanaria は日本語だけ
+            self.assertRaises(ValueError, self.ear, ear="kanari")
+        finally:
+            ear_kanaria.Kanaria = was
 
 
 class Words(unittest.TestCase):

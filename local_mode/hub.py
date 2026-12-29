@@ -11,7 +11,6 @@ session と wake の mode は、タブが使うエンジン("basalt" など)。�
 VRAM に2つは載らないので、違うエンジンのタブを使い始めると、動いているほうを止めて載せ替える。
 """
 import base64
-import io
 import contextlib
 import json
 import os
@@ -28,6 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import ear_kanaria  # noqa: E402
 import sandbox  # noqa: E402
 from agent import base_env  # noqa: E402
 from config import Config  # noqa: E402
@@ -85,10 +85,15 @@ def accept(raw, new):
     """整形の結果を使ってよいか。長さが大きく変わったら、答えたり省いたりした疑いがあるので使わない。"""
     new = re.sub(r"</?(音声|用語)>", "", new or "").strip()
     a, b = (len(re.sub(r"[\s、。,.!?！？]", "", s)) for s in (raw, new))
-    # 口ぐせを除くと短くなるのは普通。話していない数字が出たら使わない。数字が減ってよいのは言い直しのときだけ
-    was, now = ([d.lstrip("0") or "0" for d in re.findall(r"\d+", unicodedata.normalize("NFKC", s))] for s in (raw, new))
+    # 口ぐせを除くと短くなるのは普通。話していない数字が出たら使わない。数字が減ってよいのは言い直しのときだけ。
+    # 「三枚」と「3枚」は同じ数と見なす。漢字1文字の数は「一緒」のような言葉にも入るので、数える言葉が続くときだけ見張る
+    was, now = ear_kanaria.runs(raw), ear_kanaria.runs(new)
+    value, arabic = ear_kanaria.value, lambda s: re.search(r"\d", s)
+    said, wrote = {value(s) for s, _ in was}, {value(s) for s, _ in now}
+    added = {value(s) for s, _ in now if arabic(s) or len(s) > 1} - said
+    lost = {value(s) for s, counted in was if arabic(s) or (counted and s != "一")} - wrote
     fixed = re.search(r"やっぱ|じゃな|ではな|違[うえいっ]|間違|訂正|いや", raw)
-    if not b or b > a * 1.3 + 12 or b < a * 0.45 - 4 or set(now) - set(was) or (set(was) - set(now) and not fixed):
+    if not b or b > a * 1.3 + 12 or b < a * 0.45 - 4 or added or (lost and not fixed):
         return None
     return new
 
@@ -317,25 +322,35 @@ class Llm:
 # ---- 音声 ----
 
 class Ear:
-    """Whisper。GPU なら約0.3秒、CPU なら約4秒。GPU で動かないときは、自動で CPU に切り替える。"""
+    """声を文字にする。ふだんは Kanaria(CPU で約0.1秒)。動かないときは、自動で Whisper(CPU で約4秒)に切り替える。"""
 
     def __init__(self):
         self.model, self.key, self.where, self.lock, self.used = None, None, None, threading.Lock(), time.time()
+        self.kanaria = None      # Kanaria を使っているときだけ入る
 
-    def load(self, conf):
-        key = (conf["whisper"], conf["whisper_device"], conf["whisper_threads"])
+    def load(self, conf, whisper=False):
+        """whisper=True なら、設定によらず Whisper を使う。"""
+        name = "whisper" if whisper or conf["language"] != "ja" else conf.get("ear", "whisper")
+        if name not in ("kanaria", "whisper"):
+            raise ValueError(f'config.toml の ear は "kanaria" か "whisper" にしてください: {name}')
+        key = tuple(conf.get(k) for k in ("ear", "kanaria", "language", "whisper", "whisper_device", "whisper_threads"))
         with self.lock:
             self.used = time.time()
-            if self.key == key and self.model:
+            if self.key == key and (self.model or self.kanaria) and not (whisper and self.kanaria):
                 return
-            self.model = None
+            self.model = self.kanaria = None
             os.environ["HF_HUB_OFFLINE"] = "1"      # 音声認識の部品に外部通信をさせない
-            if conf["whisper_device"] == "cuda":
+            if name == "kanaria":
+                try:
+                    self.kanaria, self.where = ear_kanaria.Kanaria(conf["kanaria"]), "cpu"
+                except Exception as e:
+                    print("Kanaria を始められないので Whisper を使います:", repr(e), file=sys.stderr, flush=True)
+            if not self.kanaria and conf["whisper_device"] == "cuda":
                 try:
                     self.open(conf, "cuda", "int8_float16")
                 except Exception as e:
                     print("GPU で音声認識を始められないので CPU を使います:", e, file=sys.stderr, flush=True)
-            if not self.model:
+            if not self.kanaria and not self.model:
                 self.open(conf, "cpu", "int8")
             self.key = key
 
@@ -356,13 +371,24 @@ class Ear:
     def rest(self, idle_sec):
         """しばらく使っていなければメモリを空ける。次に話すと自動で読み込み直す。"""
         with self.lock:
-            if self.model and time.time() - self.used > idle_sec:
-                self.model = None
+            if time.time() - self.used > idle_sec:
+                self.model = self.kanaria = None
 
     def hear(self, audio, conf):
         self.load(conf)
+        wave = ear_kanaria.decode(audio)      # 壊れた録音は、ここでエラーになる。Whisper に替えても同じなので、切り替えない
         with self.lock:
-            segs, _ = self.model.transcribe(io.BytesIO(audio), language=conf["language"], beam_size=conf["whisper_beam"],
+            if self.kanaria:
+                try:
+                    return self.kanaria.hear(wave)
+                except Exception as e:
+                    print("Kanaria で聞き取れなかったので Whisper を使います:", repr(e), file=sys.stderr, flush=True)
+                finally:
+                    self.used = time.time()
+        if self.kanaria:
+            self.load(conf, whisper=True)
+        with self.lock:
+            segs, _ = self.model.transcribe(wave, language=conf["language"], beam_size=conf["whisper_beam"],
                                             vad_filter=True, condition_on_previous_text=False,
                                             hotwords="、".join(r for r, _ in words()) or None)
             text = "".join(s.text for s in segs).strip()
@@ -466,7 +492,7 @@ class Hub:
         try:
             self.ear.load(settings(self.llm.mode)[1])
         except Exception as e:  # 声を使わない人の邪魔はしない。使うときに同じ理由を返す
-            print("whisper:", e, file=sys.stderr, flush=True)
+            print("音声認識:", e, file=sys.stderr, flush=True)
 
     def status(self, _):
         conf = settings(self.llm.mode)[1]
