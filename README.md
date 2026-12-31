@@ -5,6 +5,7 @@
 
 使い方は `CLAUDE.md` の「コマンド」を参照。モデルの切り替えは `config.toml` の `active` を書き換える。
 最初の実測値は `results/first-run.md` にある。
+Mac(Apple Silicon)で同じ検証をする手順は `docs/mac-setup.md`(実機では未確認)。
 
 ## 始め方
 

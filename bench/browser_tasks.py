@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "local_mode"))
 import hub  # noqa: E402
 import sandbox  # noqa: E402
+from osdep import host_info, host_label, other_os, result_name  # noqa: E402
 
 OUT = ROOT / "results/browser"
 S = "http://127.0.0.1:8000"
@@ -160,6 +161,8 @@ def report(rows, name):
     skipped = sum(not any("playwright-cli" in c for c in x["commands"]) or any("Mozilla" in c for c in x["commands"]) for x in rows)
     out += ["", f"模擬サイトは curl などを断る。ブラウザを使わずに解いた回と、ブラウザのふりをした回: {skipped}/{len(rows)}"]
     out += ["", f"合計 {sum(x['ok'] for x in rows)}/{len(rows)}", ""]
+    hosts = {host_label(r.get("host")) for r in rows} - {None}
+    out += [f"測った機械: {x}" for x in sorted(hosts)]
     (OUT / f"{name}.md").write_text("\n".join(out), encoding="utf-8")
     return "\n".join(out)
 
@@ -169,13 +172,16 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("--only")
     a.add_argument("--rounds", type=int, default=3)
-    a.add_argument("--name", default="results", help="結果のファイル名。中への説明を変えて比べるときに分ける")
+    a.add_argument("--name", default=result_name("results"), help="結果のファイル名。中への説明を変えて比べるときに分ける")
     a.add_argument("--report", action="store_true")
     a = a.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     f = OUT / f"{a.name}.jsonl"
     rows = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
     if not a.report:
+        if theirs := other_os(rows):
+            sys.exit(f"{f} には {theirs} で測った記録があります。--name で別の名前にしてください")
+        host = host_info()
         cfg, c = hub.settings()
         conf = {**c, **c["sandbox"]}
         sandbox.ready(conf)
@@ -184,12 +190,12 @@ def main():
             for k in a.only.split(",") if a.only else TASKS:
                 if (k, seed) in done:
                     continue
-                x = attempt(k, seed, conf, cfg.server["port"])
+                x = {**attempt(k, seed, conf, cfg.server["port"]), "host": host}
                 rows.append(x)
                 with f.open("a", encoding="utf-8") as w:
                     w.write(json.dumps(x, ensure_ascii=False) + "\n")
                 print("OK" if x["ok"] else "NG", k, f"#{seed} {x['seconds']}秒 {x['turns']}回 {x['note']}", "" if x["ok"] else x["answer"][:200].replace("\n", " "))
-    print(report(rows, "summary" if a.name == "results" else f"summary-{a.name}"))
+    print(report(rows, {"results": "summary", "results-mac": "summary-mac"}.get(a.name, f"summary-{a.name}")))
 
 
 if __name__ == "__main__":

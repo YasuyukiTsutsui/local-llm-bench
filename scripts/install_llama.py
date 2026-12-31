@@ -1,4 +1,4 @@
-"""config.toml の [llama] で指定した llama.cpp(Windows CUDA 版)を取得して展開する。"""
+"""config.toml の [llama] で指定した llama.cpp(Windows は CUDA 版、Mac は Metal 版)を取得して展開する。"""
 import hashlib
 import json
 import shutil
@@ -6,16 +6,16 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-import zipfile
 from pathlib import Path
 
 from config import Config
+from osdep import llama_assets, llama_server, unpack
 
 
 def main():
     cfg = Config()
-    ver, cuda, dest = cfg.llama["version"], cfg.llama["cuda"], cfg.llama_dir
-    if (dest / "llama-server.exe").exists():
+    ver, cuda, dest = cfg.llama["version"], cfg.llama.get("cuda"), cfg.llama_dir
+    if llama_server(dest).exists():
         print(f"導入済み: {dest}")
         return
     if dest.exists():
@@ -23,7 +23,7 @@ def main():
     url = f"https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/{ver}"
     with urllib.request.urlopen(url) as r:
         assets = {a["name"]: a for a in json.load(r)["assets"]}
-    names = [f"llama-{ver}-bin-win-cuda-{cuda}-x64.zip", f"cudart-llama-bin-win-cuda-{cuda}-x64.zip"]
+    names = llama_assets(ver, cuda)
     for n in names:
         if n not in assets:
             sys.exit(f"{ver} に {n} がありません。cuda の版を確認してください。")
@@ -40,10 +40,9 @@ def main():
                 got = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
             if got != assets[n]["digest"]:
                 sys.exit(f"{n} のハッシュが一致しません: {got}")
-            with zipfile.ZipFile(z) as zf:
-                zf.extractall(out)
-        exe = next(out.rglob("llama-server.exe"))
-        if exe.parent != out:  # zip がフォルダ入りの場合は平らにそろえる
+            unpack(z, out)
+        exe = next(out.rglob(llama_server(out).name))
+        if exe.parent != out:  # 配布物がフォルダ入りの場合は平らにそろえる
             for p in list(exe.parent.iterdir()):
                 shutil.move(str(p), str(out / p.name))
         shutil.move(str(out), str(dest))

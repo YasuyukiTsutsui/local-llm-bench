@@ -1,6 +1,12 @@
 """config.toml を読み、選んだモデルの設定を返す。"""
 import argparse
+import os
 import sys
+
+# macOS に付属の Python は古いので、分かる文で止める(Path.is_junction などが要る)
+if sys.platform == "darwin" and sys.version_info < (3, 12):
+    sys.exit("Python 3.12 以上で実行してください(docs/mac-setup.md)")
+
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +17,15 @@ for _s in (sys.stdout, sys.stderr):
     _s.reconfigure(encoding="utf-8", errors="replace")
 
 MODEL_KEYS = {"repo", "file", "mmproj", "mmproj_repo"}
+
+
+def expand(v):
+    """「~/」で始まる値を、ホームフォルダに置き換える(設定ファイルにユーザー名を書かずに済むように)。"""
+    if isinstance(v, str):
+        return os.path.expanduser(v) if v.startswith("~/") else v
+    if isinstance(v, dict):
+        return {k: expand(x) for k, x in v.items()}
+    return [expand(x) for x in v] if isinstance(v, list) else v
 
 
 @dataclass
@@ -24,7 +39,7 @@ class Model:
 
 class Config:
     def __init__(self, path=ROOT / "config.toml"):
-        self.raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+        self.raw = expand(tomllib.loads(Path(path).read_text(encoding="utf-8")))
         self.server = self.raw["server"]
         self.llama = self.raw["llama"]
         self.llama_dir = Path(self.raw["paths"]["llama_dir"]) / self.llama["version"]

@@ -1,8 +1,12 @@
 """モデルが書いたコードを、ネットにつながらない使い捨てのコンテナの中だけで動かす。"""
 import subprocess
+import sys
 import tempfile
 import uuid
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
+from osdep import readable_by_container  # noqa: E402
 
 IMAGE = {"py": ("python:3.12-slim", ["python", "-B", "/t/test.py"]), "js": ("node:24-slim", ["node", "/t/test.mjs"])}
 
@@ -13,6 +17,7 @@ def run_test(lang, work, test, timeout=30):
     name = "llmbench-" + uuid.uuid4().hex[:12]
     with tempfile.TemporaryDirectory(prefix="llmbench-") as t:
         (Path(t) / ("test.py" if lang == "py" else "test.mjs")).write_text(test, encoding="utf-8", newline="\n")
+        readable_by_container(t, work)
         args = ["docker", "run", "--rm", "--name", name, "--network", "none", "--memory", "512m", "--memory-swap", "512m",
                 "--cpus", "2", "--pids-limit", "128", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "--read-only", "--tmpfs", "/tmp:size=64m", "--user", "1000:1000", "--pull", "never",

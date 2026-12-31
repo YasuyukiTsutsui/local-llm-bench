@@ -17,6 +17,7 @@ from pathlib import Path
 
 from config import Config
 from netguard import NetGuard
+from osdep import env_keep
 from serve import running
 
 # 渡してよい環境変数だけを選ぶ。APIキーやトークンはハーネスに見せない
@@ -51,7 +52,7 @@ def write(path, data):
 
 
 def base_env(home, proxy):
-    keep = {k.lower() for k in ENV_KEEP}
+    keep = {k.lower() for k in (*ENV_KEEP, *env_keep())}
     env = {k: v for k, v in os.environ.items() if k.lower() in keep}
     env.update(USERPROFILE=str(home), HOME=str(home), APPDATA=str(home / "AppData/Roaming"),
                LOCALAPPDATA=str(home / "AppData/Local"), XDG_CONFIG_HOME=str(home / ".config"),

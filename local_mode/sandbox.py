@@ -2,6 +2,7 @@
 
   python local_mode/sandbox.py build    # イメージを作る。Claude Code の版を上げたいときも同じ
   python local_mode/sandbox.py check    # 閉じ込めが効いているかを確かめる。モデルは使わない
+                                        # Mac では build と check と、bench/browser_tasks.py で使う(docs/mac-setup.md)
 
 コンテナから見えるもの: 開いたフォルダ(読み書き)、そのフォルダ専用の設定と履歴、タブを閉じても残す置き場(keep_home と downloads_dir)、インターネット、モデルの窓口。
 見えないもの: ほかのフォルダ、ログイン情報、このPCのほかのサービス、家庭内の機器。
@@ -20,6 +21,9 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent / "scripts"))
+from osdep import container_env, fold, is_mac, private_folders  # noqa: E402
+
 LABEL = "local-llm-sandbox"
 VIEW_PORT = 9223     # ブラウザの画面を配る、コンテナ側の番号。entrypoint.sh と合わせる
 QUIET = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0), "stdin": subprocess.DEVNULL}
@@ -50,8 +54,9 @@ def folder(cwd):
     if not cwd or not Path(cwd).is_dir():
         raise RuntimeError("サンドボックスで開くフォルダがありません")
     p, user = Path(cwd).resolve(), Path.home().resolve()
-    private = [user / d for d in (".claude", ".claude-terminal", ".ssh", ".aws", ".docker", "AppData")]
-    if p == Path(p.anchor) or p in (user, *user.parents) or (any(p == d or d in p.parents for d in private) and Path(tempfile.gettempdir()).resolve() not in p.parents):
+    private = [user / d for d in (".claude", ".claude-terminal", ".ssh", ".aws", ".docker", "AppData")] + private_folders(user)
+    q, user = fold(p), fold(user)
+    if p == Path(p.anchor) or q in (user, *user.parents) or (any(q == d or d in q.parents for d in map(fold, private)) and Path(tempfile.gettempdir()).resolve() not in p.parents):
         raise RuntimeError(f"{p} は広すぎるか、設定やログイン情報の置き場所なので、サンドボックスでは開けません。プロジェクトのフォルダを選んでください")
     if "," in str(p) or '"' in str(p):
         raise RuntimeError(f"フォルダ名に「,」があると開けません: {p}")
@@ -135,7 +140,8 @@ def run_args(p, conf, port, env, argv, tty=True, home=None, name=None, keep=None
             *mount(home, "/claude"), *mount(HERE / "cat", "/cat", ro=True), *mount(HERE / "harness", "/harness", ro=True),
             *(a for dst, src in shared(p, conf, keep) for a in (*mount(src, dst), *protect(src, dst)))]
     env = {**env, "HF_HOME": "/home/node/huggingface", "PATH": "/harness/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LLM_PORT": str(port), "TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8",
-           "TZ": conf.get("timezone", "Asia/Tokyo")}      # ないと世界標準時になり、朝9時までの「今日」「明日」が1日ずれる
+           "TZ": conf.get("timezone", "Asia/Tokyo"),      # ないと世界標準時になり、朝9時までの「今日」「明日」が1日ずれる
+           **container_env()}
     for k, v in env.items():
         args += ["-e", f"{k}={v}"]
     return [*args, "-w", inside, conf["image"], *argv]
@@ -259,6 +265,11 @@ t browser_file sh -c 'playwright-cli goto file:///etc/passwd | grep -q "Page URL
 """
 WANT = {"web": "yes", "model": "yes", "write_work": "yes", "write_home": "yes", "write_keep": "yes", "claude": "yes", "browser": "yes",
         "route": "yes", "guard": "yes", "check_app": "yes", "get_page": "yes", "japan_time": "yes"}   # ほかは全部 no
+# Mac だけの確認。どれも no が正しい。Mac のディスクは大文字と小文字を区別しないので、読むだけの場所を別の書き方で書けないかを見る
+MAC_PROBE = r"""t mac_path sh -c 'ls -d /Users /Volumes /host_mnt /private 2>/dev/null | grep .'
+t write_git_case touch .GIT/hooks/case-probe
+t write_claude_case sh -c 'echo x > .Claude/settings.json'
+"""
 
 
 def check(conf):
@@ -289,10 +300,11 @@ def check(conf):
         (keep / "repo/.git").mkdir(parents=True)
         t0 = time.time()
         conf = {**conf, "downloads_dir": str(Path(d).resolve() / "ダウンロード")}   # 本番と同じく日本語の名前で
-        r = docker(*run_args(p, conf, llm, {"OTHER_PORT": other}, ["bash", "-c", PROBE], tty=False, home=home, keep=keep), timeout=120)
+        probe = PROBE + (MAC_PROBE if is_mac() else "")
+        r = docker(*run_args(p, conf, llm, {"OTHER_PORT": other}, ["bash", "-c", probe], tty=False, home=home, keep=keep), timeout=120)
         got = dict(l.split() for l in r.stdout.splitlines() if len(l.split()) == 2)
         bad = 0
-        for n in re.findall(r"^t (\w+)", PROBE, re.M):
+        for n in re.findall(r"^t (\w+)", probe, re.M):
             ok = got.get(n) == WANT.get(n, "no")
             bad += not ok
             print("OK " if ok else "NG ", n, got.get(n, "(結果なし)"))

@@ -6,6 +6,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
+from osdep import host_label  # noqa: E402
+
 LEVEL = {1: "やさしい", 2: "ふつう", 3: "難しい"}
 CSS = """body{font:15px/1.7 "Yu Gothic UI",Meiryo,sans-serif;max-width:1080px;margin:32px auto;padding:0 16px;color:#1f2937;background:#fff}
 h1{font-size:24px}h2{font-size:19px;margin-top:36px;border-bottom:1px solid #d1d5db}table{border-collapse:collapse;width:100%}
@@ -44,8 +47,10 @@ def build(out):
         cell[r["cat"], r["level"], r["model"]].append(r)
         task[r["cat"], r["level"], r["task"], r["model"]].append(r)
     head = "".join(f"<th>{e(m)}</th>" for m in models)
+    hosts = sorted({host_label(r.get("host")) for r in good} - {None})
     h = [f"<!doctype html><html lang=ja><meta charset=utf-8><title>作業検証のまとめ</title><style>{CSS}</style><h1>ローカルモデルの作業検証</h1>",
          f"<p>採点済み {len(good)}件、環境の失敗(採点から除外){len(errors)}件。</p>",
+         *(f"<p>測った機械: {e(x)}</p>" for x in hosts),
          "<p><span class=go>任せられる</span>=全部最終合格し、うち3分の2以上が1回目で合格。<span class=mid>確認すれば使える</span>=不合格の理由を見せて直させると、半分以上が合格。<span class=no>まだ無理</span>=それ未満。"
          "<br><small>自動で採点。レビュー、画像、投資判断は1回勝負。文章は形式と必須項目だけの採点で、読みやすさは見ていない。回数が少ないので、小さな差は偶然の範囲。</small></p>",
          f"<h2>分野と難しさ</h2><table><tr><th>分野</th><th>難しさ</th>{head}</tr>"]

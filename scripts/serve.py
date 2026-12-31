@@ -9,11 +9,12 @@ import urllib.error
 import urllib.request
 
 from config import ROOT, Config, parser
+from osdep import llama_server
 
 
 def command(cfg, m):
     s = m.settings
-    cmd = [str(cfg.llama_dir / "llama-server.exe"), "-m", str(m.path), "--alias", m.name,
+    cmd = [str(llama_server(cfg.llama_dir)), "-m", str(m.path), "--alias", m.name,
            "--host", cfg.server["host"], "--port", str(cfg.server["port"]),
            "-c", str(s["ctx"]), "-ngl", str(s["gpu_layers"]), "--parallel", str(s.get("parallel", 1)),
            # 同時に解くときは、質問の控えをメモリに持たない(既定では最大8GB。32GB の PC では足りなくなる)
@@ -31,7 +32,7 @@ def command(cfg, m):
 
 
 def preflight(cfg, m):
-    if not (cfg.llama_dir / "llama-server.exe").exists():
+    if not llama_server(cfg.llama_dir).exists():
         sys.exit("llama.cpp がありません。先に python scripts/install_llama.py を実行してください。")
     if any(not p.exists() for _, _, p in m.files):
         sys.exit(f"モデルがありません。先に python scripts/download.py --model {m.name} を実行してください。")

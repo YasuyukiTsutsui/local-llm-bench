@@ -20,6 +20,7 @@ from agent import prepare  # noqa: E402
 from check import ask  # noqa: E402
 from config import ROOT, Config  # noqa: E402
 from netguard import NetGuard  # noqa: E402
+from osdep import hide_home, host_info, kill_tree, other_os, result_name, start_docker  # noqa: E402
 from report import build  # noqa: E402
 from sandbox import run_test  # noqa: E402
 from serve import running  # noqa: E402
@@ -60,7 +61,7 @@ class Coder:
         try:
             out, done = p.communicate(timeout=max(5, seconds))[0], True
         except subprocess.TimeoutExpired:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            kill_tree(p.pid)
             out, done = p.communicate()[0], False
         out = out.decode("utf-8", "replace")
         self.events += out
@@ -105,8 +106,7 @@ def docker_ready():
     ok = lambda: subprocess.run(["docker", "info"], capture_output=True).returncode == 0
     if ok():
         return True
-    exe = Path.home() / "AppData/Local/Programs/DockerDesktop/Docker Desktop.exe"
-    subprocess.Popen([str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    start_docker()
     for _ in range(90):
         time.sleep(2)
         if ok():
@@ -116,7 +116,7 @@ def docker_ready():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", default="work-bench")
+    p.add_argument("--run", default=result_name("work-bench"), help="results/ の下の名前。Mac の既定は work-bench-mac")
     p.add_argument("--rounds", type=int, default=2)
     p.add_argument("--effort", choices=list(LIMITS), help="考える深さ。省くと config.toml の [agents]")
     p.add_argument("--models", nargs="*", default=["unsloth-iq3m", "chips-iq3m"])
@@ -127,6 +127,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     log = out / "results.jsonl"
     old = [json.loads(l) for l in read(log).splitlines() if l.endswith("}")]
+    if theirs := other_os(old):
+        sys.exit(f"{out} には {theirs} で測った記録があります。混ざらないように、--run で別の名前にしてください")
+    host = host_info()
     # 環境の失敗(error)は、次に動かしたときにやり直す
     done = {(r["model"], r["task"], r["round"]) for r in old if not r.get("error")}
     STOP.unlink(missing_ok=True)
@@ -154,7 +157,7 @@ def main():
                             if over():
                                 break
                             rec = {"model": name, "task": t["id"], "cat": t["cat"], "level": t["level"], "round": rnd, "effort": m.settings["reasoning_effort"],
-                                   "time": datetime.now().isoformat(timespec="seconds")}
+                                   "time": datetime.now().isoformat(timespec="seconds"), "host": host, "llama": cfg.llama["version"]}
                             t0 = time.time()
                             try:
                                 if t["kind"] in ("image", "ask"):
@@ -165,7 +168,7 @@ def main():
                                     rec["tries"], rec["output"] = solve_files(cfg, m, t, work, guard)
                                 fails = 0
                             except Exception as e:   # 1つの失敗で全体を止めない
-                                rec["error"] = f"{type(e).__name__}: {e}"[:800]
+                                rec["error"] = hide_home(f"{type(e).__name__}: {e}")[:800]
                                 fails += 1
                             rec["seconds"] = round(time.time() - t0, 1)
                             with log.open("a", encoding="utf-8") as f:

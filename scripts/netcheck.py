@@ -4,6 +4,7 @@
 できないことを確かめる。--baseline を付けると、対策なしの場合に何へ接続しようとするかも調べる。
 
   uv run --no-project --python 3.12 --with psutil --with pywinpty python scripts/netcheck.py
+  uv run --no-project --python 3.12 --with psutil python scripts/netcheck.py                    (Mac)
 """
 import argparse
 import ipaddress
@@ -19,11 +20,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
-import winpty
 
 from agent import prepare
 from config import Config
 from netguard import NetGuard
+from osdep import spawn_terminal
 
 
 class EvilModel:
@@ -142,7 +143,7 @@ def check(name, interactive, baseline, shell):
                     d.pop(k)
                 oc.write_text(json.dumps(d), encoding="utf-8")
         if interactive:
-            p = winpty.PtyProcess.spawn(cmd, cwd=str(work), env=env, dimensions=(40, 140))
+            p = spawn_terminal(cmd, cwd=str(work), env=env, dimensions=(40, 140))
             chunks = []
 
             def drain():
