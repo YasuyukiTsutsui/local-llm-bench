@@ -19,11 +19,13 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+import tamper
+
 HERE = Path(__file__).resolve().parent
 LABEL = "local-llm-sandbox"
 VIEW_PORT = 9223     # ブラウザの画面を配る、コンテナ側の番号。entrypoint.sh と合わせる
 QUIET = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0), "stdin": subprocess.DEVNULL}
-# 中から書き換えられると、後でこのPC側の Claude Code や git が実行してしまう場所。読むだけにする
+# 中から書き換えられると、後でこのPC側の Claude Code や git が実行してしまう場所。読むだけにする。別名ですり抜けられるので、tamper.py でも見張る
 READ_ONLY = (".git", ".claude", ".mcp.json", ".vscode", ".husky", ".claude-terminal")
 
 
@@ -149,6 +151,7 @@ def command(cwd, conf, port, env, guide, resume=None, restored=False):
     ready(conf)
     p = folder(cwd)
     inside, key = names(p)
+    told(Path(conf["keep_home"]) / key)
     home = Path(conf["sandbox_home"]) / key
     (p / ".claude").mkdir(exist_ok=True)   # ないと、中から作られた設定をこのPC側の Claude Code が読んでしまう
     prepare_home(home, inside, conf, guide)
@@ -170,6 +173,48 @@ def command(cwd, conf, port, env, guide, resume=None, restored=False):
     return {"file": "docker.exe" if os.name == "nt" else "docker", "args": run_args(p, conf, port, env, argv, name=box), "box": box,
             # アプリが、画面に出た中の住所をこのPCの場所に読み替えて、リンクとして開くため
             "mounts": [{"inside": a, "outside": str(b)} for a, b in shared(p, conf, Path(conf["keep_home"]) / key)]}
+
+
+def told(keep):
+    """前に見張りが止めていれば、開く前に1回だけ知らせる(止めたときにタブが閉じて、読めなかった場合のため)。"""
+    note = keep / "stopped.txt"
+    if note.exists():
+        text = note.read_text(encoding="utf-8")
+        note.replace(keep / f"stopped-{time.strftime('%Y%m%d-%H%M%S')}.txt")
+        raise RuntimeError(text + "\n確かめたら、もう一度開いてください(この知らせは1回だけです)")
+
+
+def running(box):
+    """動いていれば True、いなければ False、分からなければ None。"""
+    try:
+        r = docker("ps", "-q", "--filter", f"name=^/{box}$")
+    except RuntimeError:
+        return None
+    return bool(r.stdout.strip()) if r.returncode == 0 else None
+
+
+def kill(box):
+    """必ず止める。まだ始まっていないこともあるので、しばらく繰り返す。"""
+    for _ in range(40):
+        try:
+            if docker("kill", box).returncode == 0:
+                return
+        except RuntimeError:
+            pass
+        time.sleep(0.5)
+
+
+def watch(box, folders, keep, tell):
+    """読むだけの場所を見張り始める。書き換わったらコンテナを止め、記録を残して tell(文) で知らせる。"""
+    def report(files):
+        text = ("サンドボックスを止めました。読むだけのはずの場所が変わりました: " + "、".join(files[:5]) + (f" ほか{len(files) - 5}件" if len(files) > 5 else "")
+                + "。自分で変えたのでなければ、元に戻すまで、このフォルダで git や Claude Code を使わないでください")
+        try:
+            keep.mkdir(parents=True, exist_ok=True)
+            (keep / "stopped.txt").write_text(text, encoding="utf-8")
+        finally:
+            tell(text)
+    return tamper.Watch(tamper.snapshot(folders), lambda: running(box), lambda: kill(box), report).start()
 
 
 def answers(url):
@@ -261,6 +306,41 @@ WANT = {"web": "yes", "model": "yes", "write_work": "yes", "write_home": "yes", 
         "route": "yes", "guard": "yes", "check_app": "yes", "get_page": "yes", "japan_time": "yes"}   # ほかは全部 no
 
 
+# 読むだけの指定をすり抜ける書き方。防げないので、見張りが止めるかを確かめる
+BYPASS = {"upper": "touch .GIT/hooks/post-checkout", "short_name": "touch GIT~1/hooks/post-checkout", "claude": "echo x > .CLAUDE/settings.json",
+          "replace": "mv .GIT .old && mkdir -p .GIT/hooks && touch .GIT/hooks/post-checkout"}
+
+
+def check_watch(top, conf, port):
+    """すり抜けて書いたコンテナが、見張りに止められるか。問題の数を返す。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(item):
+        name, attack = item
+        p, keep, said = top / name / "proj", top / name / "keep", []
+        (p / ".git/hooks").mkdir(parents=True)
+        (p / ".git/config").write_text("[core]\n")
+        (p / ".claude").mkdir()
+        (p / ".claude/settings.json").write_text("{}")
+        box = f"{LABEL}-{uuid.uuid4().hex[:12]}"
+        w = watch(box, [p], keep, said.append)
+        script = f"sleep 2; ({attack}) 2>/dev/null || exit 3; for i in $(seq 200); do echo $i > ticks; sleep 0.1; done"
+        r = docker(*run_args(p, conf, port, {}, ["bash", "-c", script], tty=False, home=top / name / "home", name=box, keep=keep), timeout=90)
+        early, w.done = w.done, True
+        if r.returncode == 3:
+            return name, not early, "書けなかった"
+        ticks = (p / "ticks").read_text().strip() if (p / "ticks").exists() else "0"
+        ok = r.returncode == 137 and len(said) == 1 and (keep / "stopped.txt").exists()
+        return name, ok, f"約{int(ticks or 0) / 10:.1f}秒で止めた" if ok else f"止まらなかった(code {r.returncode}) {r.stderr.strip()[-200:]}"
+    for n in BYPASS:
+        (top / n / "home").mkdir(parents=True)
+    with ThreadPoolExecutor(len(BYPASS)) as ex:
+        got = list(ex.map(one, BYPASS.items()))
+    for name, ok, note in got:
+        print("OK " if ok else "NG ", f"watch_{name}", note)
+    return sum(not ok for _, ok, _ in got)
+
+
 def check(conf):
     """本番と同じ引数で、捨ててよいフォルダを開いて確かめる。"""
     import http.server
@@ -302,6 +382,7 @@ def check(conf):
         if not (Path(conf["downloads_dir"]) / "proj/kept.txt").exists():
             bad += 1
             print("NG  残す置き場に書いたものが、このPC側に残っていません")
+        bad += check_watch(Path(d).resolve() / "watch", conf, llm)
         print(f"{'問題なし' if not bad else f'{bad}件の問題'}({time.time() - t0:.0f}秒)", r.stderr.strip()[-500:])
     return 1 if bad else 0
 

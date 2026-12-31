@@ -11,6 +11,7 @@ from pathlib import Path
 import ear_kanaria
 import hub
 import sandbox
+import tamper
 
 
 class Accept(unittest.TestCase):
@@ -408,6 +409,84 @@ class Sandbox(unittest.TestCase):
             sandbox._opened.clear()
             self.assertIn("--continue", self.start(d, d / "p", restored=True)["args"])
             self.assertNotIn("hooks", json.loads((home / "settings.json").read_text(encoding="utf-8")))
+
+
+class Tamper(unittest.TestCase):
+    """読むだけの場所の見張り。"""
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.p = Path(t.name).resolve()
+        for f, text in {".git/config": "[core]\n\tbare = false\n", ".git/hooks/a.sample": "x", ".git/index": "1", ".claude/settings.json": "{}", ".mcp.json": "{}", "src.py": "1"}.items():
+            (self.p / f).parent.mkdir(parents=True, exist_ok=True)
+            (self.p / f).write_text(text, encoding="utf-8")
+        self.before = tamper.snapshot([self.p])
+
+    def write(self, f, text="y"):
+        (self.p / f).parent.mkdir(parents=True, exist_ok=True)
+        (self.p / f).write_text(text, encoding="utf-8")
+
+    def test_everyday_work_is_not_a_change(self):
+        self.write("src.py", "2")
+        self.write(".git/index", "2")
+        self.write(".git/objects/ab/cd")
+        self.write(".git/worktrees/w/commondir", "../..")
+        self.write(".claude/worktrees/w/a.js")
+        self.write(".git/config", '[core]\n\tbare = false\n[branch "port/macos"]\n\tremote = origin\n\tmerge = refs/heads/port/macos\n')
+        self.assertEqual(tamper.changed(self.before), [])
+
+    def test_places_that_run_something_are_noticed(self):
+        cases = {".git/hooks/post-checkout": "x", ".git/config": "[core]\n\tbare = false\n\tfsmonitor = evil\n", ".git/commondir": "../x", ".git/config.worktree": "x",
+                 ".git/modules/m/config": "x", ".claude/settings.json": '{"hooks": 1}', ".claude/skills/s/SKILL.md": "x", ".mcp.json": "x"}
+        for f, text in cases.items():
+            with self.subTest(f):
+                before = tamper.snapshot([self.p])
+                self.write(f, text)
+                self.assertTrue(tamper.changed(before))
+
+    def test_commands_hidden_in_a_branch_section_are_noticed(self):
+        for extra in ('[branch "x"] [core] fsmonitor = evil\n', '[branch "x"]\n\tmerge = a\\\n\tb\n[core]\n\tfsmonitor = evil\n', '[branch "x"]\n\tmerge = a\n\tfsmonitor = evil\n',
+                      '[branch "x"]\n[core] fsmonitor = evil\n'):
+            with self.subTest(extra):
+                self.write(".git/config", "[core]\n\tbare = false\n" + extra)
+                self.assertTrue(tamper.changed(self.before))
+
+    def test_a_replaced_git_folder_is_noticed_even_with_the_same_files(self):
+        import shutil
+        shutil.copytree(self.p / ".git", self.p / "copy")
+        (self.p / ".git").rename(self.p / ".old")
+        (self.p / "copy").rename(self.p / ".git")
+        self.assertIn(str(self.p / ".git"), tamper.changed(self.before))
+
+    def test_it_stops_the_box_once_and_tells(self):
+        did = []
+        w = tamper.Watch(self.before, lambda: True, lambda: did.append("kill"), lambda files: did.append(files))
+        self.assertFalse(w.look())
+        self.write(".git/hooks/pre-commit")
+        self.assertTrue(w.look() and w.look())
+        self.assertEqual(did, ["kill", [str(self.p / ".git/hooks/pre-commit")]])
+
+    def test_a_change_just_before_the_box_ended_is_still_told(self):
+        did = []
+        up = iter([True, False])
+        def alive():
+            v = next(up)
+            if not v:
+                self.write(".git/hooks/late")
+            return v
+        w = tamper.Watch(self.before, alive, lambda: None, did.append)
+        was, tamper.STEP = tamper.STEP, 0.01
+        try:
+            w.run(ask_every=0)
+        finally:
+            tamper.STEP = was
+        self.assertEqual(len(did), 1)
+
+    def test_the_next_open_tells_once(self):
+        (self.p / "stopped.txt").write_text("止めました", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "止めました"):
+            sandbox.told(self.p)
+        sandbox.told(self.p)
 
 
 if __name__ == "__main__":

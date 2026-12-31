@@ -402,6 +402,7 @@ class Hub:
     def __init__(self, out):
         self.out, self.out_lock = out, threading.Lock()
         self.llm, self.ear, self.waking = Llm(self.tell), Ear(), threading.Lock()
+        self.watches = []  # サンドボックスの見張り
         self.turn = 0      # 新しい起動や停止のたびに増える。古い順番待ちは、これを見てやめる
 
     def tell(self, **msg):
@@ -432,6 +433,10 @@ class Hub:
         if box.get("enabled") and msg.get("sandbox"):   # sandbox を知らない版のアプリには、これまでどおり確認つきで動かす
             guide = "\n".join((HERE / f).read_text(encoding="utf-8") for f in ("guide.md", "guide_sandbox.md", *conf.get("guides", [])))
             out["command"] = sandbox.command(msg.get("cwd"), {**conf, **box}, cfg.server["port"], env, guide, msg.get("resume"), bool(msg.get("lazy")))
+            c = out["command"]
+            self.watches = [w for w in self.watches if not w.done]
+            self.watches.append(sandbox.watch(c["box"], [m["outside"] for m in c["mounts"]], Path(box["keep_home"]) / sandbox.names(sandbox.folder(msg.get("cwd")))[1],
+                                              lambda text: self.tell(event="state", llm=self.llm.state, error=text, mode=mode)))
         return out
 
     def wake(self, msg):
@@ -539,6 +544,8 @@ class Hub:
                 sandbox.stop_all()
             except RuntimeError as e:
                 print("sandbox:", e, file=sys.stderr, flush=True)
+            for w in self.watches:       # 止める直前に書かれた分
+                w.look()
 
     def handle(self, msg):
         fn = {"session": self.session, "wake": self.wake, "status": self.status, "transcribe": self.transcribe, "browser": self.browser, "browser_type": self.browser_type, "stop": self.stop}.get(msg.get("cmd"))
